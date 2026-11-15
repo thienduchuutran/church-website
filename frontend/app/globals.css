@@ -590,8 +590,8 @@ body {
 
    Done with a custom property rather than JS because EventChip is a server
    component: no hydration flash, and the PNG export captures the computed
-   value. See MonthThemeCard.useAccentInk, which solves the related accent case
-   the other way (there the hue carries meaning, so it keeps it). */
+   value. See .ink-on-ground below, which solves the related accent case the
+   other way (there the hue carries meaning, so it keeps it). */
 .birthday-name {
   color: var(--ink-light);
 }
@@ -608,6 +608,55 @@ body {
 @media (prefers-color-scheme: dark) {
   :root:not(.light):not(.dark) .birthday-name {
     color: var(--birthday-ink);
+  }
+}
+
+/* The general form of the rule above, for a colour that keeps its own hue in
+   dark mode instead of collapsing to one fixed gold.
+
+   A calendar colour - the month accent, an event's category colour - is one
+   hex, and most of them are dark. Painted straight onto the page that is fine
+   on the near-white light ground and close to invisible on the dark one:
+   November's #5D1841 title measured 1.38:1 against the dark card. So anything
+   that paints such a colour without a fill of its own behind it must carry
+   BOTH ends of the ramp and let the theme pick:
+
+     .ink-on-ground   text on the page.     --ink-light / --ink-dark
+     .fill-on-ground  a solid bar with text on it (weekday header, multi-day
+                      ribbon, today circle). Fill and ink flip together, or
+                      white words land on a pastel bar.
+                      --fill-light + --on-fill-light / --fill-dark + --on-fill-dark
+
+   The dark pair is always the ramp's `highlight` (fill or ink on the ground)
+   and `text` (ink on that fill) - the same pair an event chip uses, which is
+   why chips never had this problem. lib/__tests__/color.test.ts pins highlight
+   against both dark grounds.
+
+   Custom properties rather than a JS theme check for the reasons given above:
+   no light-value flash before hydration, it works in server components, and
+   the PNG export copies the computed colour. Unlayered on purpose, so a stray
+   text-white or bg-* utility on the same element cannot win. */
+.ink-on-ground {
+  color: var(--ink-light);
+}
+.fill-on-ground {
+  background-color: var(--fill-light);
+  color: var(--on-fill-light);
+}
+.dark .ink-on-ground {
+  color: var(--ink-dark);
+}
+.dark .fill-on-ground {
+  background-color: var(--fill-dark);
+  color: var(--on-fill-dark);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) .ink-on-ground {
+    color: var(--ink-dark);
+  }
+  :root:not(.light):not(.dark) .fill-on-ground {
+    background-color: var(--fill-dark);
+    color: var(--on-fill-dark);
   }
 }
 
@@ -678,6 +727,20 @@ body {
    church has used; a longer one still clips rather than colliding with a chip. */
 [data-exporting] {
   --calendar-lane-h: 42px;
+}
+
+/* Calendar PNG export - one typeface.
+   On the website the month title and the year's theme are Baloo 2, the face
+   every page heading uses, so there they match their surroundings. Cut out as
+   an image the calendar has no surroundings, and two faces read as a mistake -
+   the hand-made paper calendar it imitates is set in one. So for the capture
+   everything takes the face the event chips use (Nunito). Sizes and weights
+   are untouched: the title is still large and bold, notes still regular.
+   !important because the masthead sets font-family inline, which outranks any
+   stylesheet rule without it. The live page is deliberately not changed. */
+[data-exporting],
+[data-exporting] * {
+  font-family: var(--font-sans, system-ui, sans-serif) !important;
 }
 
 /* Calendar PNG export - flatten the phone's three-page month track. An admin

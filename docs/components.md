@@ -738,14 +738,58 @@ Theme and verse are the same kind of content at different lengths. Two separate 
 - **The badge reads `card_machine_translated`, not `machine_translated`.** The latter describes the freeform note in the strip below the grid, which this card does not display. One row-wide flag made each badge answer for the other's text - the note's badge lighting up because the theme was unapproved, and vice versa. A badge must describe the text beside it.
 - **`data-export-hide` on the admin affordances only.** The Discord PNG export should carry the theme and verse - they are the month's headline - but not an Edit button.
 
-### `useAccentInk` - the contrast rule
+### `.ink-on-ground` - the contrast rule
 All card text takes its colour from `deriveRamp(accent)` (`lib/color.ts`), never the raw accent. Three of the twelve `MONTH_THEMES` accents fail WCAG AA as 9px text on `--background`: April's `#BEB5FA` at 1.78:1, October's `#B25A73` at 4.32:1, and any light custom accent an admin picks.
 
-The wrinkle `deriveRamp` does not cover on its own: its `text` value is always **dark**, because it was written for event chips that supply their own light `highlight` fill. This card paints straight onto the page ground, which is `#17101a` under `prefers-color-scheme: dark`, where dark ink disappears. So dark mode takes `ramp.highlight` - the light end of the same ramp, same hue. Any future component painting accent-coloured text directly on the page background needs the same two-ended treatment.
+The wrinkle `deriveRamp` does not cover on its own: its `text` value is always **dark**, because it was written for event chips that supply their own light `highlight` fill. This card paints straight onto the page ground, which is `#17101a` in dark mode, where dark ink disappears. So dark mode takes `ramp.highlight` - the light end of the same ramp, same hue.
 
-The 64px month headline deliberately keeps the raw accent: at that size it is a hero treatment, not body text.
+The card hands both ends to CSS: `accentInkOnGround(accent)` returns `{ '--ink-light': ramp.text, '--ink-dark': ramp.highlight }` and each label carries the `.ink-on-ground` class, which picks one from the theme. Until 2026-11-15 this was a `useAccentInk` hook reading next-themes' `resolvedTheme`; the class does the same job with no light-ink flash before hydration and no theme hook, so the card no longer imports `next-themes`. See "Calendar colours in dark mode" below for the two classes and everything else that uses them.
 
 **Client component:** yes
+
+---
+
+## Calendar colours in dark mode - `.ink-on-ground` and `.fill-on-ground`
+A calendar colour (the month accent, an event's category colour) is one stored value, and most of them are dark. Anything that paints one **without a light fill of its own behind it** is fine on the near-white light page and close to invisible on the dark one. Two classes in `app/globals.css` make the theme choose between two values the component supplies inline:
+
+| Class | For | Custom properties |
+|---|---|---|
+| `.ink-on-ground` | Text painted straight on the page | `--ink-light`, `--ink-dark` |
+| `.fill-on-ground` | A solid bar with text on it; fill and ink flip together | `--fill-light` + `--on-fill-light`, `--fill-dark` + `--on-fill-dark` |
+
+The dark pair is always the ramp's `highlight` (as ink on the page, or as the bar's fill) and `text` (as ink on that fill) - the pair an `EventChip` already uses, which is why chips never needed this. `lib/__tests__/color.test.ts` pins `highlight` at 4.5:1 or better against both dark grounds.
+
+| Where | Class | Light (unchanged) | Dark |
+|---|---|---|---|
+| Month title (`CalendarShell`) | ink | raw accent - the hero treatment | `highlight` |
+| Strip labels: Birthdays, Bible Study, Notes, Locations (`CalendarShell`) | ink | raw accent | `highlight` |
+| Theme card labels and verse reference (`MonthThemeCard`) | ink | `text` | `highlight` |
+| Phone grid weekday letters (`CalendarGrid`) | ink | raw accent | `highlight` |
+| Weekday header bar (`CalendarGrid`) | fill | accent fill, `headerText` on it | `highlight` fill, `text` on it |
+| Today circle (`CalendarGrid`) | fill | accent fill, white on it | `highlight` fill, `text` on it |
+| Multi-day ribbon (`EventBanner`) | fill | `text` fill, white on it | `highlight` fill, `text` on it |
+
+Measured before the change, against the dark card `#221722`: November's `#5D1841` title 1.38:1, a black ribbon's fill 1.04:1. After: every month accent's `highlight` is 7.6-10.0:1.
+
+Two smaller dark-mode lifts ride along as plain Tailwind `dark:` variants, because they are fixed colours rather than ramp colours: the Locations address (`text-sky-700 dark:text-sky-300`, 3.14:1 to 11.19:1) and the year beside the month title (`text-muted/50 dark:text-muted/80`).
+
+Not covered, deliberately: birthday names keep their own fixed gold (`.birthday-name`), and the admin-only accent button and month picker still use the raw accent - they never reach the PNG.
+
+**Why CSS and not a theme hook:** a JS check paints the light value first and corrects after hydration, cannot be used in a server component (`EventBanner`, `EventChip`), and next-themes needs the `.dark` class and the media fallback paired - see known-quirks. The PNG export copies the computed colour either way.
+
+---
+
+## The exported PNG is set in one typeface
+On the website the month title and the year's theme are Baloo 2, the face every page heading uses, so they match their surroundings. Cut out as an image the calendar has no surroundings and two faces read as a mistake - the hand-made paper calendar it imitates is set in one. So for the capture only:
+
+```css
+[data-exporting],
+[data-exporting] * {
+  font-family: var(--font-sans, system-ui, sans-serif) !important;
+}
+```
+
+Everything takes Nunito, the face the event chips use. Sizes and weights are untouched. `!important` is needed because the masthead sets `font-family` inline. The rule is switched on by the same `data-exporting` attribute `exportCalendarToPng` already sets for the wrap, reveal and lane-height rules, so the **live page is unchanged** - the owner chose PNG only.
 
 ---
 
@@ -911,13 +955,15 @@ Because it has no pill, the name is the one chip text painted straight onto the 
 ## `EventBanner`
 The multi-day ribbon used to render an event that spans more than one day across the calendar grid - a solid category-colored bar like "Youth Camp May 22-25" on the hand-made paper calendars.
 
+**Dark mode flips the pair.** In light mode the bar fills with the dark `text` value and writes white on it. On the dark page that fill sinks into the cell (a black ribbon measured 1.04:1 against it, leaving white words floating on nothing), so in dark mode the bar takes the pair a chip uses: light `highlight` fill, dark `text` ink. Done with `.fill-on-ground` and four inline custom properties, so this stays a server component - see "Calendar colours in dark mode".
+
 **File:** `components/features/calendar/EventBanner.tsx`
 
 **Props**
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `title` | `string` | required | Event title, centered and truncated within the bar - except in the PNG export, where it wraps to full lines (see below) |
-| `color` | `string` | required | A named palette key **or** a 6-digit hex, passed through `resolveColor()`. The bar fills with the dark `text` value and writes **white** on it - which is why `deriveRamp` guarantees `text` clears WCAG AA against white, not just against the chip tint |
+| `color` | `string` | required | A named palette key **or** a 6-digit hex, passed through `resolveColor()`. In light mode the bar fills with the dark `text` value and writes **white** on it (dark mode: `highlight` fill, `text` ink) - which is why `deriveRamp` guarantees `text` clears WCAG AA against white, not just against the chip tint |
 | `roundStart` | `boolean` | required | Round + inset the left end (true only on the segment that begins the span) |
 | `roundEnd` | `boolean` | required | Round + inset the right end (true only on the segment that ends the span) |
 | `tooltip` | `string` | `title` | Native hover tooltip (the event's notes) |

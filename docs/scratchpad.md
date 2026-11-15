@@ -8,6 +8,123 @@ Plans still stage here while they await approval; once shipped, the write-up mov
 
 ---
 
+# BUILT 2026-11-15 - Calendar export: one typeface, and a dark mode that is actually bright
+
+**Status:** built as planned. Owner's answers to the two open choices: fonts in the PNG only;
+dark-mode ribbons and weekday bar become light tints as planned. Write-up in `docs/progress.md`
+2026-11-15. Original plan text follows.
+
+**Goal.** Two things the owner asked for after comparing the exported PNG with the
+hand-made August calendar:
+
+1. The exported calendar uses one typeface - the one the event chips use (Nunito).
+2. In dark mode, every colour that is currently dark-on-dark moves to the bright end
+   of its own hue.
+
+**What is actually wrong today.**
+
+- *Fonts.* The calendar already uses Nunito for everything except two things: the
+  month title (and the year beside it) and the theme line in the card ("Priority").
+  Those two are Baloo 2, the site's heading face. On the website that is consistent
+  with every other page heading; in a stand-alone PNG it reads as a second font.
+- *Dark mode.* The month accent is painted raw onto the dark page in four places, and
+  most accents are dark. Measured against the dark card (`#221722`), where 4.5:1 is the
+  readable minimum: November's title `#5D1841` is **1.38:1**, May 1.61, December 1.74,
+  June 2.05. The same raw accent paints the four strip labels (Birthdays, Bible Study,
+  Notes, Locations) and the phone grid's weekday letters. Separately, the Locations
+  addresses are a fixed dark blue (3.14:1), and a multi-day ribbon is filled with the
+  category's *dark* text colour - a black ribbon is 1.04:1 against the cell, so only
+  its white words show.
+- This is the third time the same root cause has appeared (theme card 2026-09-15,
+  birthday names 2026-10-19). `AGENTS.md` already tells the next reader to "use
+  `.ink-on-ground`" - a class that was never written. This plan writes it, so the
+  fix stops being re-invented per component.
+
+**The dark recipe, and why it needs no new colour maths.** Every colour in the
+calendar already has a four-value ramp, and the chips already prove the bright pair
+works on a dark page: light `highlight` fill, dark `text` ink. Dark mode simply uses
+that same pair everywhere a dark value is used today. For all twelve month accents the
+`highlight` measures 7.6-10.0:1 on the dark card, and `text` on `highlight` is
+4.58-5.52:1 (guaranteed by `deriveRamp`).
+
+Done in CSS custom properties, not a JS theme check, for the reason recorded in
+known-quirks: a JS swap paints the light value first and corrects after hydration, and
+next-themes needs the `.dark` class *and* the media fallback paired.
+
+## Phase 1 - Database
+
+None.
+
+## Phase 2 - Backend
+
+None.
+
+## Phase 3 - Frontend foundations
+
+| File | Change | Why |
+|---|---|---|
+| `frontend/lib/__tests__/color.test.ts` | New test, written first: across a hue sweep plus the twelve month accents, `deriveRamp(hex).highlight` clears 4.5:1 on both dark grounds (`#17101A`, `#221722`) | Dark mode is about to depend on this in six places. It holds today because `highlight` is fixed at 80% lightness; the test is what stops someone retuning that and silently dimming the calendar. A guard, so it passes on arrival |
+| `frontend/app/globals.css` | `.ink-on-ground`: `color` from `--ink-light`, swapped to `--ink-dark` under `.dark` and the media fallback | Text painted straight on the page. The class `AGENTS.md` already names |
+| `frontend/app/globals.css` | `.fill-on-ground`: `background-color` + `color` from `--fill-light` / `--on-fill-light`, swapped to the `-dark` pair the same way | Solid bars (weekday header, ribbons) need fill and ink to flip together, or white text lands on a pastel fill |
+| `frontend/app/globals.css` | `[data-exporting], [data-exporting] * { font-family: var(--font-sans) !important }` | The one-typeface rule. Sits beside the existing export-only rules (wrap, reveal, lane height) and is switched on by the same attribute `exportCalendarToPng` already sets |
+
+## Phase 4 - Display + export
+
+| File | Change | Why |
+|---|---|---|
+| `components/features/calendar/CalendarShell.tsx` | Month title: `.ink-on-ground` with light = raw accent (unchanged), dark = `highlight`. Year beside it: `dark:text-muted/80` | The 1.38:1 title. Light mode keeps the raw accent on purpose - documented as the hero treatment |
+| `components/features/calendar/CalendarShell.tsx` | Four strip labels: same class, same pair | Same dark-on-dark accent, at 9px |
+| `components/features/calendar/CalendarShell.tsx` | Locations address: add `dark:text-sky-300` | 3.14:1 to 11.19:1 |
+| `components/features/calendar/MonthThemeCard.tsx` | Replace the `useAccentInk` hook (and its `useTheme` import) with `.ink-on-ground` | Same colours as today, but one mechanism instead of two, and no light-ink flash before hydration |
+| `components/features/calendar/CalendarGrid.tsx` | Weekday header bar: `.fill-on-ground`, light = accent + its header text (unchanged), dark = `highlight` + `text`. Phone weekday letters: `.ink-on-ground`. Today circle: `.fill-on-ground` | The bar becomes a light tint with dark words, which is what the paper calendar's header already is |
+| `components/features/calendar/EventBanner.tsx` | `.fill-on-ground`: light = `text` fill + white (unchanged), dark = `highlight` fill + `text` ink | The invisible black ribbon. Stays a server component - no theme hook |
+| `docs/components.md`, `docs/agents/frontend.md`, `docs/agents/known-quirks.md`, `docs/progress.md`, `AGENTS.md` | Replace the `useAccentInk` section with the two classes; extend the "category-coloured text" quirk with this third recurrence; export-font note; progress entry | Docs rule - same commit |
+
+## End-to-end flow
+
+```
+admin picks accent / event colour  (unchanged, stored as one hex or key)
+        |
+resolveColor / deriveRamp          (unchanged: dot, text, bg, highlight)
+        |
+component sets --ink-light/--ink-dark or --fill-*/--on-fill-* inline
+        |
+globals.css picks the light or dark pair from .dark (or the media fallback)
+        |
+live page paints it  ->  exportCalendarToPng sets [data-exporting]
+                              -> font rule forces Nunito
+                              -> html-to-image copies computed colours into the PNG
+```
+
+## Security callouts
+
+None. No endpoint, auth gate, or stored data changes; presentation only.
+
+## Not changing
+
+- Light mode colours - nothing moves.
+- Chips, birthday names (already gold), day numbers, notes text - already bright.
+- Font sizes and weights. "One font" here means one typeface; the title stays big and
+  bold, notes stay regular.
+- Admin-only controls that never reach the PNG (accent button, month picker).
+
+## Scope estimate
+
+Phase 3 about 20 minutes, Phase 4 about 40, docs about 20. Verified by exporting
+November (deepest accent, a ribbon, birthdays) in light and dark and reading the PNGs.
+
+## Open choices
+
+1. **Fonts: PNG only, or the calendar page too?** Planned: PNG only. The page's Baloo 2
+   month title matches every other page heading on the site, so it only looks like a
+   stray font once the calendar is cut out as an image. Making the page match is the
+   same rule without the `[data-exporting]` prefix.
+2. **Dark-mode ribbons and weekday bar become light tints with dark words** (the chip
+   recipe). The narrower alternative keeps them solid and only lifts what is unreadable
+   - title, labels, addresses, and the black ribbon.
+
+---
+
 # BUILT 2026-11-05 - Analytics audience: verified admin tagging, owner exclusion, two noise fixes
 
 **Status:** built as planned, all four phases; defaults accepted by the owner (Public default, old rows left, signed-out browsing counts as public). Write-up in `docs/progress.md` 2026-11-05. Original plan text follows. Earlier status: plan only. Follows the first production day of the

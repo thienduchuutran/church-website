@@ -10,6 +10,7 @@ import { upsertMonthSettings } from '@/lib/calendar'
 import { groupEventsByPlace } from '@/lib/places'
 import { useMonthCache } from '@/lib/use-month-cache'
 import { shiftMonth } from '@/lib/month-cache'
+import { deriveRamp } from '@/lib/color'
 import { CalendarEvent, CalendarMonthSettings, MONTH_THEMES, COLOR_MAP, resolveColor } from './types'
 import MachineTranslatedBadge from '@/components/ui/MachineTranslatedBadge'
 import CalendarGrid from './CalendarGrid'
@@ -299,6 +300,16 @@ export default function CalendarShell({
   const activeAccent = liveAccent ?? monthSettings?.accent_color ?? theme.header
   const activeTheme = { ...theme, header: activeAccent, title: activeAccent }
 
+  // The accent as text on the page, for .ink-on-ground (globals.css). Light
+  // mode keeps the raw accent; dark mode takes the light end of the same hue,
+  // because most accents are dark and the dark page swallows them - November's
+  // #5D1841 title measured 1.38:1 there. Used by the month title and the info
+  // strip's four labels.
+  const accentInk = {
+    '--ink-light': activeAccent,
+    '--ink-dark': deriveRamp(activeAccent).highlight,
+  } as React.CSSProperties
+
   // Everyone - admins included - reads the calendar in the locale they picked.
   // A language toggle means "show me the site in this language", and an admin
   // viewing /vi should see exactly what the congregation sees.
@@ -527,8 +538,8 @@ export default function CalendarShell({
               >
                 <span
                   aria-label={monthName}
-                  className="font-bold whitespace-nowrap text-[2.75rem] @xl:text-6xl @3xl:text-[5rem] leading-[1.05] pb-2 pt-1"
-                  style={{ color: activeAccent, fontFamily: 'var(--font-marker)', letterSpacing: '0.015em' }}
+                  className="ink-on-ground font-bold whitespace-nowrap text-[2.75rem] @xl:text-6xl @3xl:text-[5rem] leading-[1.05] pb-2 pt-1"
+                  style={{ ...accentInk, fontFamily: 'var(--font-marker)', letterSpacing: '0.015em' }}
                 >
                   {monthName.split('').map((ch, i) => {
                     const b = LETTER_BOUNCE[i % LETTER_BOUNCE.length]
@@ -545,7 +556,7 @@ export default function CalendarShell({
                   })}
                 </span>
                 <span
-                  className="font-light text-muted/50 group-hover:text-muted/80 transition-colors text-lg @xl:text-2xl @3xl:text-[2rem]"
+                  className="font-light text-muted/50 dark:text-muted/80 group-hover:text-muted/80 transition-colors text-lg @xl:text-2xl @3xl:text-[2rem]"
                   style={{ letterSpacing: '0.01em' }}
                 >
                   {year}
@@ -903,7 +914,7 @@ export default function CalendarShell({
           >
             {/* Birthdays */}
             <div className="min-w-0">
-              <p className="font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={{ color: activeAccent }}>
+              <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={accentInk}>
                 Birthdays
               </p>
               {birthdays.length > 0 ? (
@@ -938,7 +949,7 @@ export default function CalendarShell({
 
             {/* Bible Study */}
             <div className="min-w-0">
-              <p className="font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={{ color: activeAccent }}>
+              <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={accentInk}>
                 Bible Study
               </p>
               {bibleStudyDays.length > 0 ? (
@@ -967,7 +978,7 @@ export default function CalendarShell({
             {/* Month note */}
             <div className="min-w-0">
               <div className="flex items-center justify-between mb-1">
-                <p className="font-display text-[9px] font-bold tracking-widest uppercase" style={{ color: activeAccent }}>
+                <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase" style={accentInk}>
                   Notes
                 </p>
                 {isAdmin && (
@@ -1002,7 +1013,7 @@ export default function CalendarShell({
                 is what made the church appear eleven times. */}
             {placeGroups.length > 0 && (
               <div className="@xl:col-span-3 min-w-0 border-t border-border pt-2">
-                <p className="font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={{ color: activeAccent }}>
+                <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={accentInk}>
                   Locations
                 </p>
                 <div className="flex flex-wrap gap-x-5 gap-y-0.5">
@@ -1031,7 +1042,9 @@ export default function CalendarShell({
                             <span className="font-sans text-muted/80">-</span>
                           </>
                         )}
-                        <span className="font-sans text-sky-700">{g.address}</span>
+                        {/* sky-700 is 3.14:1 on the dark strip; sky-300 is
+                            the same blue at the bright end (11.19:1). */}
+                        <span className="font-sans text-sky-700 dark:text-sky-300">{g.address}</span>
                         {/* Admin-only cue, kept out of the exported image: this
                             address is hidden from the public site (it still
                             prints in the export). */}

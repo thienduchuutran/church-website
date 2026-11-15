@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { deriveRamp } from '@/lib/color'
 import { CalendarEvent } from './types'
 import EventChip from './EventChip'
 import EventBanner from './EventBanner'
@@ -229,6 +230,26 @@ export default function CalendarGrid({
     return { singleByDay, mobileByDay, weeks }
   }, [events, year, month])
 
+  // The month accent in both themes, for .ink-on-ground / .fill-on-ground
+  // (globals.css). Light mode is exactly what it always was: the accent as the
+  // bar's fill with the theme's header text on it. Dark mode takes the light
+  // end of the same hue - a pale bar with dark words, the pair an event chip
+  // uses - because a dark accent on the dark page is a bar nobody can see the
+  // edges of. deriveRamp guarantees `text` reads on `highlight`.
+  const accentRamp = deriveRamp(theme.header)
+  const accentFill = {
+    '--fill-light': theme.header,
+    '--on-fill-light': theme.headerText,
+    '--fill-dark': accentRamp.highlight,
+    '--on-fill-dark': accentRamp.text,
+  } as React.CSSProperties
+  // The today circle always carried white, whatever the month's header text.
+  const todayFill = { ...accentFill, '--on-fill-light': '#ffffff' } as React.CSSProperties
+  const accentInk = {
+    '--ink-light': theme.header,
+    '--ink-dark': accentRamp.highlight,
+  } as React.CSSProperties
+
   const today = new Date()
   const isCurrentMonth = today.getFullYear() === year && today.getMonth() + 1 === month
   const todayDay = isCurrentMonth ? today.getDate() : -1
@@ -251,10 +272,10 @@ export default function CalendarGrid({
             <div
               key={d}
               className={[
-                'py-2.5 text-center font-display text-sm font-bold',
+                'fill-on-ground py-2.5 text-center font-display text-sm font-bold',
                 i < 6 ? 'border-r border-foreground' : '',
               ].join(' ')}
-              style={{ backgroundColor: theme.header, color: theme.headerText }}
+              style={accentFill}
             >
               {d}
             </div>
@@ -301,10 +322,10 @@ export default function CalendarGrid({
                     className={[
                       'absolute top-1.5 right-1.5 z-10 font-sans text-xs font-semibold leading-none',
                       isToday
-                        ? 'rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold text-white'
+                        ? 'fill-on-ground rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold'
                         : 'text-muted',
                     ].join(' ')}
-                    style={isToday ? { backgroundColor: theme.header } : {}}
+                    style={isToday ? todayFill : {}}
                   >
                     {day}
                   </span>
@@ -426,8 +447,8 @@ export default function CalendarGrid({
           {DAY_LETTERS.map((letter, i) => (
             <div
               key={i}
-              className="text-center font-display text-[10px] font-bold uppercase tracking-[0.15em] py-2"
-              style={{ color: theme.header }}
+              className="ink-on-ground text-center font-display text-[10px] font-bold uppercase tracking-[0.15em] py-2"
+              style={accentInk}
             >
               {letter}
             </div>
@@ -470,8 +491,8 @@ export default function CalendarGrid({
                   <div className="h-7 flex items-center justify-center">
                     {isToday ? (
                       <span
-                        className="rounded-full w-7 h-7 flex items-center justify-center text-[13px] font-bold text-white leading-none"
-                        style={{ backgroundColor: theme.header }}
+                        className="fill-on-ground rounded-full w-7 h-7 flex items-center justify-center text-[13px] font-bold leading-none"
+                        style={todayFill}
                       >
                         {day}
                       </span>

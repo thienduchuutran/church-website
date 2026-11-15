@@ -112,13 +112,24 @@ Done in CSS, not JavaScript: `EventChip` is a server component with no `window.m
 }
 ```
 
-Components reading the theme in JS must use `useTheme().resolvedTheme` from next-themes for the same reason - a raw `matchMedia('(prefers-color-scheme: dark)')` listener ignores the toggle. `MonthThemeCard.useAccentInk` does this correctly.
+Components reading the theme in JS must use `useTheme().resolvedTheme` from next-themes for the same reason - a raw `matchMedia('(prefers-color-scheme: dark)')` listener ignores the toggle. (`MonthThemeCard` did this correctly with a `useAccentInk` hook until 2026-11-15, when it moved to the CSS class below.)
 
 `DayEventsModal` is deliberately **not** changed - its rows sit on `colors.bg`, a light wash in both themes, so dark ink is correct there.
 
 **The rule to carry forward:** `colors.text` and `deriveRamp().text` are *always dark*. Anything painting a category or accent colour directly onto the page ground needs both ends of the ramp. Check for a fill before reaching for `text`.
 
-**Files affected:** `frontend/app/globals.css`, `frontend/components/features/calendar/EventChip.tsx`, `frontend/components/features/calendar/CalendarShell.tsx`
+**It came back a third time (2026-11-15), and this time the fix is a class instead of another one-off.** The owner exported November in dark mode: the month title was a dark plum smear on a dark page (`#5D1841`, **1.38:1** against the card), the four strip labels were the same raw accent at 9px, the Locations addresses were a fixed `sky-700` (3.14:1), and a black multi-day ribbon had no visible body at all (its fill is the dark `text` value, 1.04:1 against the cell) - just white words. None of these had been checked against the rule above; the title had even been documented as "deliberately keeps the raw accent", which was true for light mode and never examined for dark.
+
+The rule had been written down twice and missed twice, so it is now two classes in `globals.css` rather than a paragraph to remember:
+
+- `.ink-on-ground` - text on the page. The component sets `--ink-light` and `--ink-dark` inline.
+- `.fill-on-ground` - a solid bar with text on it. `--fill-light` + `--on-fill-light`, `--fill-dark` + `--on-fill-dark`, so fill and ink flip together and white words never land on a pastel bar.
+
+The dark values are always the ramp's `highlight` (ink on the page, or the bar's fill) and `text` (ink on that fill) - the chip's own pair. No new colour maths. `lib/__tests__/color.test.ts` pins `highlight` at 4.5:1 or better on both dark grounds, so retuning the ramp cannot silently dim the calendar. `MonthThemeCard`'s hook was replaced by the same class. The full where-it-is-used table is in `docs/components.md` -> "Calendar colours in dark mode".
+
+`AGENTS.md` had been telling readers to "use `.ink-on-ground`" since the birthday fix, before the class existed. It exists now.
+
+**Files affected:** `frontend/app/globals.css`, `frontend/components/features/calendar/EventChip.tsx`, `frontend/components/features/calendar/CalendarShell.tsx`; third round adds `CalendarGrid.tsx`, `EventBanner.tsx`, `MonthThemeCard.tsx`, `frontend/lib/__tests__/color.test.ts`
 
 ---
 

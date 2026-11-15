@@ -1,6 +1,5 @@
 'use client'
 
-import { useTheme } from 'next-themes'
 import { useTranslations } from 'next-intl'
 import { deriveRamp } from '@/lib/color'
 import MachineTranslatedBadge from '@/components/ui/MachineTranslatedBadge'
@@ -39,7 +38,7 @@ export default function MonthThemeCard({ content, accent, isAdmin, onEdit }: Mon
   // already in the right language from the API. The rest of CalendarShell is
   // still hardcoded English - a pre-existing gap, tracked separately.
   const t = useTranslations('Calendar')
-  const ink = useAccentInk(accent)
+  const ink = accentInkOnGround(accent)
 
   const theme = content?.theme?.trim() ?? ''
   const verse = content?.verse_text?.trim() ?? ''
@@ -56,11 +55,13 @@ export default function MonthThemeCard({ content, accent, isAdmin, onEdit }: Mon
         type="button"
         onClick={onEdit}
         data-export-hide
-        className="w-full mb-3 px-4 py-3 flex items-center gap-2 border-2 border-dashed transition-colors hover:bg-panel/40"
-        style={{ borderColor: ink, backgroundColor: `${accent}12` }}
+        // border-current: the dashed border and both labels take the one ink
+        // colour .ink-on-ground resolves for the theme.
+        className="ink-on-ground w-full mb-3 px-4 py-3 flex items-center gap-2 border-2 border-dashed border-current transition-colors hover:bg-panel/40"
+        style={{ ...ink, backgroundColor: `${accent}12` }}
       >
-        <span className="font-display text-base leading-none" style={{ color: ink }}>+</span>
-        <span className="font-display text-xs font-bold" style={{ color: ink }}>
+        <span className="font-display text-base leading-none">+</span>
+        <span className="font-display text-xs font-bold">
           {t('addThemeVerse')}
         </span>
       </button>
@@ -77,7 +78,7 @@ export default function MonthThemeCard({ content, accent, isAdmin, onEdit }: Mon
           the divider never prints against dead space. */}
       {theme !== '' && (
         <div className={`px-4 py-3 min-w-0 ${verse !== '' ? '@xl:border-r-2 @xl:border-foreground' : ''}`}>
-          <p className="font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={{ color: ink }}>
+          <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={ink}>
             {t('themeLabel')}
           </p>
           <p className="font-serif text-lg @xl:text-xl font-bold leading-tight text-foreground text-balance m-0">
@@ -90,14 +91,14 @@ export default function MonthThemeCard({ content, accent, isAdmin, onEdit }: Mon
         <div
           className={`px-4 py-3 min-w-0 ${theme !== '' ? 'border-t-2 border-foreground @xl:border-t-0' : ''}`}
         >
-          <p className="font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={{ color: ink }}>
+          <p className="ink-on-ground font-display text-[9px] font-bold tracking-widest uppercase mb-1" style={ink}>
             {t('verseLabel')}
           </p>
           {/* Plain text, not HTML - the verse never passes through sanitizeBody
               because it never contains markup. */}
           <p className="font-sans text-[13px] leading-relaxed text-muted m-0">{verse}</p>
           {reference !== '' && (
-            <p className="font-display text-[11.5px] font-bold tracking-wide mt-1 m-0" style={{ color: ink }}>
+            <p className="ink-on-ground font-display text-[11.5px] font-bold tracking-wide mt-1 m-0" style={ink}>
               {reference}
             </p>
           )}
@@ -128,31 +129,26 @@ export default function MonthThemeCard({ content, accent, isAdmin, onEdit }: Mon
 }
 
 /**
- * The accent, darkened (or lightened) until small text painted with it is
- * actually readable on the page ground.
+ * The accent as small text on the page ground: both ends of its ramp, handed to
+ * `.ink-on-ground` (globals.css) as custom properties so the theme picks one.
  *
- * Three of the twelve month accents fail WCAG AA as 9px text on `--background`:
- * April's `#BEB5FA` at 1.78:1, October's `#B25A73` at 4.32:1, and any custom
- * lavender an admin picks. `deriveRamp` already solves exactly this - it walks a
- * hex darker in 2% steps until it clears 4.5:1 - so this is reuse rather than
- * new colour maths.
+ * Light end of the job: three of the twelve month accents fail WCAG AA as 9px
+ * text on `--background` - April's `#BEB5FA` at 1.78:1, October's `#B25A73` at
+ * 4.32:1, and any custom lavender an admin picks. `deriveRamp` already solves
+ * exactly this - it walks a hex darker in 2% steps until it clears 4.5:1 - so
+ * `--ink-light` is its `text` value rather than the raw accent.
  *
- * The wrinkle `deriveRamp` does not cover: its `text` value is always dark,
- * because it was written for event chips that supply their own light `highlight`
- * fill to sit on. This card paints straight onto the page ground, which is
- * `#17101a` in dark mode, where dark ink disappears. So dark mode takes the
- * light end of the same ramp - same hue, opposite end.
+ * Dark end: that `text` value is always dark, because it was written for event
+ * chips that supply their own light `highlight` fill to sit on. This card paints
+ * straight onto the page ground, which is `#17101a` in dark mode, where dark ink
+ * disappears. So `--ink-dark` is the light end of the same ramp - same hue,
+ * opposite end.
  *
- * Read from next-themes' resolvedTheme rather than a raw matchMedia listener,
- * so a visitor's manual light/dark override (which may disagree with their
- * OS setting) is respected, not just the OS preference. `resolvedTheme` is
- * `undefined` on the server and before mount, so the first paint still uses
- * the light-mode ink - the same fallback the matchMedia version relied on,
- * which is also the right answer for every viewer not in dark mode.
+ * This used to be a hook reading next-themes' resolvedTheme. CSS does the same
+ * job without painting the light ink first and correcting it after hydration,
+ * and it is the mechanism the rest of the calendar now shares.
  */
-function useAccentInk(accent: string): string {
+function accentInkOnGround(accent: string): React.CSSProperties {
   const ramp = deriveRamp(accent)
-  const { resolvedTheme } = useTheme()
-
-  return resolvedTheme === 'dark' ? ramp.highlight : ramp.text
+  return { '--ink-light': ramp.text, '--ink-dark': ramp.highlight } as React.CSSProperties
 }

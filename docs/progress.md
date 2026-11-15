@@ -3,6 +3,54 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-11-15 - Calendar export in one typeface; dark mode moved to the bright end
+
+**Why.** The owner compared an exported PNG with the hand-made August calendar and named two
+things. The export looked like it used inconsistent fonts, and in dark mode the colours were too
+dark to read.
+
+Both were real. *Fonts:* everything in the calendar was already Nunito except the month title
+(with its year) and the theme line, which are Baloo 2 - the site's heading face. On the page that
+matches every other heading; in a stand-alone image it reads as a second font. *Dark mode:* the
+month accent was painted raw onto the dark page, and most accents are dark. November's `#5D1841`
+title measured 1.38:1 against the dark card (4.5:1 is the readable minimum), the strip labels used
+the same colour at 9px, the Locations addresses were a fixed dark blue (3.14:1), and a black
+multi-day ribbon's fill was 1.04:1 against its cell.
+
+**What changed.**
+- *Export font.* One rule, `[data-exporting] * { font-family: var(--font-sans) !important }`,
+  beside the other export-only rules. The owner chose **PNG only**: the live page keeps Baloo 2
+  headings. Sizes and weights are untouched.
+- *Dark mode.* No new colour maths. Every calendar colour already has a ramp, and the chips
+  already prove its bright pair works on a dark page (light `highlight` fill, dark `text` ink).
+  Dark mode now uses that pair wherever a dark value was painted on the page: title, strip labels,
+  phone weekday letters (as ink), and the weekday bar, today circle and multi-day ribbons (as
+  fill + ink). All twelve accents' `highlight` measure 7.6-10.0:1 on the dark card. Addresses
+  moved to `sky-300` (11.19:1).
+- *Mechanism.* Two classes, `.ink-on-ground` and `.fill-on-ground`, fed by inline custom
+  properties. This is the third appearance of the same root cause (theme card 2026-09-15,
+  birthday names 2026-10-19) and the first two fixes were one-offs; `AGENTS.md` was even pointing
+  at an `.ink-on-ground` class that had never been written. `MonthThemeCard`'s `useAccentInk`
+  hook was folded into the class, so there is one mechanism and no light-ink flash before
+  hydration.
+
+**Light mode is unchanged** - verified by reading computed colours in both themes.
+
+**Verified.** November with a ribbon, a black ribbon, a birthday and a Bible study, in a real
+browser, light and dark; then a real `html-to-image` capture with `exportCalendarToPng`'s exact
+options. Under `data-exporting` every text node in the capture resolved to Nunito in both themes.
+The backend was not running (its dev database port was down), so the month data was a fixture
+served to the browser, not rows from the API.
+
+### Files
+- `frontend/app/globals.css` - `.ink-on-ground`, `.fill-on-ground`, the export font rule
+- `frontend/components/features/calendar/CalendarShell.tsx` - title, year, strip labels, addresses
+- `frontend/components/features/calendar/CalendarGrid.tsx` - weekday bar, today circle, phone weekday letters
+- `frontend/components/features/calendar/EventBanner.tsx` - ribbon pair
+- `frontend/components/features/calendar/MonthThemeCard.tsx` - hook replaced by the class
+- `frontend/lib/__tests__/color.test.ts` - `highlight` pinned against both dark grounds
+- `docs/components.md`, `docs/agents/frontend.md`, `docs/agents/known-quirks.md`, `AGENTS.md`
+
 ## 2026-10-21 - Discord posts carry the admin's server nickname, not their @handle
 
 **Why.** The second admin linked Discord and her first post went out as `sarahbearaht`. In the

@@ -116,3 +116,35 @@ test('deriveRamp keeps highlight lighter than text', () => {
     )
   }
 })
+
+// Dark mode paints `highlight` straight onto the dark page in the calendar: the
+// month title, the strip labels, the weekday bar, the multi-day ribbons (see
+// .ink-on-ground and .fill-on-ground in app/globals.css). It reads because
+// highlight sits at 80% lightness - so this pins that against both dark grounds
+// (--background-dark and --surface-dark). Retuning highlight darker would pass
+// every other test here and quietly dim the dark calendar.
+test('deriveRamp highlight is readable on the dark page grounds', () => {
+  const DARK_GROUNDS = ['#17101A', '#221722']
+  const samples: string[] = [
+    // The twelve MONTH_THEMES accents and the darkest accent preset.
+    '#6E5C84', '#B64777', '#9C4B8E', '#BEB5FA', '#711A4D', '#8E1D5F',
+    '#974B63', '#5F4C6E', '#A6366D', '#B25A73', '#5D1841', '#850050', '#2C1323',
+    '#000000', '#FFFFFF',
+  ]
+  for (let h = 0; h < 360; h += 15) {
+    for (const [s, l] of [[100, 50], [60, 20], [12, 50], [95, 75]] as const) {
+      samples.push(hslToHex(h, s, l))
+    }
+  }
+
+  for (const hex of samples) {
+    const { highlight } = deriveRamp(hex)
+    for (const ground of DARK_GROUNDS) {
+      const ratio = contrastRatio(highlight, ground)
+      assert.ok(
+        ratio >= AA_CONTRAST,
+        `${hex}: highlight ${highlight} on ${ground} = ${ratio.toFixed(2)}, need ${AA_CONTRAST}`,
+      )
+    }
+  }
+})
