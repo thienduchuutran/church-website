@@ -714,3 +714,15 @@ update schema_migrations set version = 18, dirty = false;
 **Fix.** `RequestStats.Middleware` skips `r.Method == OPTIONS` alongside the health-path skip, with a test.
 
 **Rule.** Never trust a client to say who it is for anything that *tags* rather than *hides*; verify. And when a count on the dashboard looks like an attack, read the method and the status class first - the volume of preflights is a multiple of the real requests, by design.
+
+---
+
+## The mobile accent picker opened below the screen
+
+**Symptom (2026-12-04).** On a phone, an admin opens the calendar FAB and taps "Accent color". The centered picker does not appear on screen. It is far down the page, below the visible area, and the dim backdrop does not cover the screen properly either. Desktop is fine, because the desktop picker is an `absolute` popover anchored to its button.
+
+**Cause.** The mobile picker is `position: fixed; top: 50%` with a translate to center it. `fixed` is only relative to the screen when no ancestor has a `transform`. Any transform other than `none` (even `translateY(0)`) turns that ancestor into the box `fixed` children are measured from. `PageTransition` wraps every page in `.animate-page-fade-in`, whose keyframes end on `transform: translateY(0)`, and the animation uses fill-mode `both`, which keeps that last keyframe applied after the fade ends. So "50%" meant half of the whole calendar page (about 2,000px tall on a phone), not half the screen. Reproduced in headless Chromium at 390x664: inside the fade wrapper the box landed at top=1100px (off screen), and the same box attached to `<body>` landed at top=232px. Removing only the fade wrapper fixed it. Removing the calendar's `@container` wrapper did not matter.
+
+**Fix.** `CalendarShell` renders the FAB accent picker and its backdrop through `createPortal(..., document.body)`, the same way `EventModal` and `DayEventsModal` already do.
+
+**Rule.** Any new `position: fixed` overlay (modal, sheet, toast) inside a page must be portaled to `<body>`, or it inherits this trap. Do not "fix" it by changing the fade to end on `transform: none` alone: browsers have disagreed on whether an element with a filling transform animation still traps fixed children (WebKit bug 176858, Chromium bug 764783).

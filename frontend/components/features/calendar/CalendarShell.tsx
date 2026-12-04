@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { track } from '@/lib/analytics'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { AnimatePresence, animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'motion/react'
 import { useLocale } from 'next-intl'
 import { CaretLeft, CaretRight, Plus, Palette, DownloadSimple } from '@phosphor-icons/react'
@@ -1108,8 +1108,15 @@ export default function CalendarShell({
 
       {/* Accent picker rendered as a centered modal when opened via the FAB.
           The inline (desktop) version still renders inside the masthead as
-          a popover - see the conditional in the masthead block. */}
-      {accentPickerOpen && accentPickerSource === 'fab' && (
+          a popover - see the conditional in the masthead block.
+          Portaled to <body> because `position: fixed` is only relative to the
+          screen when no ancestor has a transform. PageTransition's fade wraps
+          every page and its fill-mode `both` leaves `transform: translateY(0)`
+          on that wrapper forever, so without the portal "top: 50%" meant half
+          of the whole page and on a phone the picker opened far below the
+          screen. EventModal and DayEventsModal portal for the same reason.
+          See known-quirks ("The mobile accent picker opened below the screen"). */}
+      {accentPickerOpen && accentPickerSource === 'fab' && createPortal(
         <div
           className="fixed inset-0 z-50 bg-black/30"
           data-export-hide
@@ -1132,7 +1139,8 @@ export default function CalendarShell({
               centered
             />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {modalOpen && (
