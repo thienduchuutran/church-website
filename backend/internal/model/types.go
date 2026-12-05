@@ -235,6 +235,23 @@ const (
 // answers it), so the model's remaining job is shape.
 var eventTypeSlugRegexp = regexp.MustCompile(`^[a-z0-9_]{1,` + fmt.Sprint(maxEventTypeSlugLen) + `}$`)
 
+// startTimeRegexp is the one shape a calendar start time may take: 24-hour
+// HH:MM, exactly what <input type="time"> submits. Strict on purpose - "7pm" or
+// "19:00:00" would otherwise reach Postgres and fail there as a cast error.
+var startTimeRegexp = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// validateStartTime accepts nil and "" (all day / clear) and otherwise
+// requires HH:MM. Shared by create and update so the two cannot disagree.
+func validateStartTime(t *string) error {
+	if t == nil || *t == "" {
+		return nil
+	}
+	if !startTimeRegexp.MatchString(*t) {
+		return fmt.Errorf("invalid start_time: %s (want HH:MM, 24-hour)", *t)
+	}
+	return nil
+}
+
 // vietnameseDMap folds the two Vietnamese letters that NFD cannot decompose,
 // since đ/Đ are distinct letters rather than d plus a combining mark.
 var vietnameseDMap = strings.NewReplacer("đ", "d", "Đ", "D")
@@ -361,7 +378,11 @@ type CalendarEvent struct {
 	Date string `json:"date"` // YYYY-MM-DD
 	// EndDate is the inclusive last day of a multi-day span (YYYY-MM-DD), or
 	// nil for a single-day event. Drives the banner ribbon in the grid.
-	EndDate        *string           `json:"end_date,omitempty"`
+	EndDate *string `json:"end_date,omitempty"`
+	// StartTime is the local start time as 24-hour "HH:MM" (America/New_York,
+	// migration 000023), or nil for an all-day event. Not a timestamp on
+	// purpose: like Date, it is a wall-clock fact about Saugus, not an instant.
+	StartTime      *string           `json:"start_time,omitempty"`
 	Title          string            `json:"title"`
 	EventType      CalendarEventType `json:"event_type"`
 	Icon           string            `json:"icon"`
@@ -588,8 +609,10 @@ type CalendarMonthResponse struct {
 }
 
 type CreateCalendarEventRequest struct {
-	Date           string            `json:"date"`
-	EndDate        *string           `json:"end_date"`
+	Date    string  `json:"date"`
+	EndDate *string `json:"end_date"`
+	// StartTime is "HH:MM" (24-hour) or nil/"" for all day.
+	StartTime      *string           `json:"start_time"`
 	Title          string            `json:"title"`
 	EventType      CalendarEventType `json:"event_type"`
 	Icon           string            `json:"icon"`
@@ -597,7 +620,8 @@ type CreateCalendarEventRequest struct {
 	AddressPublic  bool              `json:"address_public"`
 	Color          string            `json:"color"`
 	// Recurrence turns this create into a series: nil or "" for a one-off,
-	// otherwise "weekly" or "yearly". The occurrences are generated server-side
+	// otherwise RRULE text such as FREQ=MONTHLY;BYDAY=1SU,3SU (migration
+	// 000016; the accepted subset is service.ParseRRule's). The occurrences are generated server-side
 	// at write time - the client never computes dates and never sends more than
 	// this one event.
 	Recurrence *string `json:"recurrence"`
@@ -630,6 +654,9 @@ func (r *CreateCalendarEventRequest) Validate() error {
 	}
 	if !IsAllowedCalendarColor(r.Color) {
 		return fmt.Errorf("invalid color: %s", r.Color)
+	}
+	if err := validateStartTime(r.StartTime); err != nil {
+		return err
 	}
 	// A multi-day span must end on or after it starts. Both dates are present
 	// on create, so we can fully cross-check here; the DB CHECK is the backstop.
@@ -753,8 +780,12 @@ func validateDateRange(start, end string) error {
 }
 
 type UpdateCalendarEventRequest struct {
-	Date           *string            `json:"date"`
-	EndDate        *string            `json:"end_date"`
+	Date    *string `json:"date"`
+	EndDate *string `json:"end_date"`
+	// StartTime follows the notes pattern rather than end_date's: nil leaves
+	// the stored time alone and "" clears it to all day. That way an update
+	// that never mentions the time can never wipe it by omission.
+	StartTime      *string            `json:"start_time"`
 	Title          *string            `json:"title"`
 	EventType      *CalendarEventType `json:"event_type"`
 	Icon           *string            `json:"icon"`
@@ -841,6 +872,9 @@ func (r *UpdateCalendarEventRequest) Validate() error {
 	}
 	if r.Color != nil && !IsAllowedCalendarColor(*r.Color) {
 		return fmt.Errorf("invalid color: %s", *r.Color)
+	}
+	if err := validateStartTime(r.StartTime); err != nil {
+		return err
 	}
 	// On a PATCH the start date may be omitted (unchanged). Cross-check the
 	// range when both are present; otherwise just confirm end_date parses. The

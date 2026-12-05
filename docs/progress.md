@@ -3,6 +3,37 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-05 - Calendar events get a start time; monthly repeats can name several weeks
+
+**Why.** Groundwork for importing external calendars (Google `.ics`, PDFs, images). Talking
+through the formats showed two gaps. Google events almost always have a time and the calendar
+could only say "all day", and church schedules commonly say "1st and 3rd Sunday", which a monthly
+rule could not express. Several other recurrence extensions were considered and dropped with the
+owner: yearly-on-a-weekday (only ~3 holidays a year, and Easter/Tết follow the moon so no rule
+helps anyway), stored skipped dates (deleting one occurrence already works, and an importer can
+skip Google's `EXDATE`s while creating the rows), and repeating multi-day events (retreat dates
+move with venue booking). "Repeat until" already existed as `recurrence_until`.
+
+**What shipped.**
+- Migration `000023`: `calendar_events.start_time time`, nullable, no backfill. A plain `time`
+  because it is a Saugus wall-clock fact like `date`, so no zone can shift it.
+- Backend: `start_time` is validated as `HH:MM`, written on insert/series/occurrence copy, and
+  presence-guarded on update (`nil` = untouched, `""` = clear). Series edits include it. Month
+  reads order all day first, then by time. The assistant's calendar context includes the time.
+- `rrule.go`: monthly `BYDAY` accepts several ordinals. `monthlyDates` sorts and de-duplicates
+  (4th = last in a four-week month), so `COUNT` still counts dates.
+- Form: an optional Time field with a clear button. In Custom monthly, "On the first Thursday"
+  became a chip row (`[1st] 2nd [3rd] 4th Last Thursday`) with the event's own week locked on.
+- Display: the day sheet shows the time before the title via `lib/event-time.ts` (`7:00 PM` en,
+  `19:00` vi). Grid chips and the PNG export deliberately do not show it yet.
+
+**Verified.** New Go tests for the multi-week generator, `DescribeRRule` and `start_time`
+validation; a throwaway test against the local Postgres (deleted after) exercised every changed
+query (insert, series, append, single/series update, clear, both month-read branches, ordering).
+`npm run test:event-time` passes, and `tsc` is clean.
+
+**Not built, on purpose.** Time on grid chips and in the export, an end time, and the importer itself.
+
 ## 2026-11-15 - Calendar export in one typeface; dark mode moved to the bright end
 
 **Why.** The owner compared an exported PNG with the hand-made August calendar and named two

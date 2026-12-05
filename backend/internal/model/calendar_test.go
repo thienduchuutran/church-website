@@ -132,3 +132,48 @@ func TestValidateRecurrenceCleanupIgnoresUnrelatedEdits(t *testing.T) {
 		t.Errorf("an edit that does not touch recurrence was rejected: %v", err)
 	}
 }
+
+// start_time is optional and must be a real 24-hour HH:MM. The form sends that
+// shape from <input type="time">; anything else is a client bug or a hand-made
+// request, and it must stop here rather than reach Postgres as a cast error.
+func TestCreateCalendarEventRequest_Validate_startTime(t *testing.T) {
+	for _, ok := range []string{"", "00:00", "07:05", "19:00", "23:59"} {
+		r := validBaseEvent()
+		v := ok
+		r.StartTime = &v
+		if err := r.Validate(); err != nil {
+			t.Errorf("start_time %q should be valid, got %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"7pm", "7:00", "24:00", "19:60", "19:00:00", "19.00", " 19:00"} {
+		r := validBaseEvent()
+		v := bad
+		r.StartTime = &v
+		if err := r.Validate(); err == nil {
+			t.Errorf("start_time %q should be rejected", bad)
+		}
+	}
+	r := validBaseEvent()
+	if err := r.Validate(); err != nil {
+		t.Errorf("no start_time (all day) should be valid, got %v", err)
+	}
+}
+
+// On update, nil leaves the time alone and "" clears it; both are valid. Only a
+// malformed value is rejected.
+func TestUpdateCalendarEventRequest_Validate_startTime(t *testing.T) {
+	for _, ok := range []string{"", "06:30"} {
+		v := ok
+		r := UpdateCalendarEventRequest{StartTime: &v}
+		if err := r.Validate(); err != nil {
+			t.Errorf("start_time %q should be valid, got %v", ok, err)
+		}
+	}
+	if err := (&UpdateCalendarEventRequest{}).Validate(); err != nil {
+		t.Errorf("omitted start_time should be valid, got %v", err)
+	}
+	bad := "noon"
+	if err := (&UpdateCalendarEventRequest{StartTime: &bad}).Validate(); err == nil {
+		t.Error(`start_time "noon" should be rejected`)
+	}
+}

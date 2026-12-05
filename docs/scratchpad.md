@@ -8,6 +8,160 @@ Plans still stage here while they await approval; once shipped, the write-up mov
 
 ---
 
+# BUILT 2026-12-05 - Calendar: start time, and "1st and 3rd Sunday" repeats
+
+**Status:** approved and built as planned, with the owner accepting both defaults (no time on grid
+chips, none in the PNG export). Write-up in `docs/progress.md` 2026-12-05. One deviation: the
+admin form is English-only, so no `messages/*.json` keys were needed. Original plan text follows.
+
+**Goal.** Three asks from the owner, groundwork before the calendar import feature:
+
+1. A monthly repeat can land on more than one week of the month ("1st and 3rd Sunday").
+2. "Repeat until" as a column - **already exists, no work.** It is `recurrence_until`
+   (migration `000015`), shown in the form as *Ends -> On [date]*. The importer will
+   later move Google's `UNTIL=` into it; that is importer work, not schema work.
+3. An optional start time on calendar events. Blank means all day, which is what every
+   event is today.
+
+**Two rules this plan keeps.**
+
+- The repeat rule is still expanded once, on save, in `service/rrule.go`. Nothing on the
+  read path learns about rules (DECISIONS.md 2026-09-14).
+- No Go code branches on `event_type`. Time is a property of the event, never of its type.
+
+**Why `time` and not a timestamp with a time zone.** `date` is already a plain calendar
+date with no zone. A start time is the same kind of fact - "7:00 PM in Saugus" - and the
+church is in one place. Storing a zone would invite the exact UTC slip the importer has to
+guard against (a 9 PM event filed as 2 AM the next day). The zone is implicit:
+America/New_York. The importer and any future phone feed convert at their own edge.
+
+---
+
+## How the "1st and 3rd" control fits without crowding the form
+
+Nothing changes for an admin who never opens **Custom...**. Inside Custom, monthly today is:
+
+```
+( ) On day 3 of the month
+( ) On the first Thursday
+```
+
+The second line becomes a chip row. The weekday is still taken from the event's own date,
+exactly as now - no new dropdown.
+
+```
+( ) On day 3 of the month
+(*) On the  [1st] 2nd [3rd] 4th Last   Thursday
+```
+
+- The chip for the event's own week is selected and **locked on**. The event's date must
+  be one of the dates the rule produces, or the first row of the series would sit on a
+  day the rule does not describe. Locking it removes that whole error class from the UI.
+- Tap more chips to add weeks. Same tap-to-toggle pattern as the weekly Sun-Sat chips
+  directly above it, so there is nothing new to learn.
+- `5th` is left out on purpose: a fifth Thursday exists in only some months, which is
+  what `Last` is for. The current form already offers "last" instead of "fifth".
+- On a phone the chips wrap to their own line under "On the".
+
+**One weekday in the UI, any in the backend.** The form only builds "1st and 3rd
+*Thursday*". The parser accepts `BYDAY=1SU,3WE` too, because Google exports it and the
+generator handles it at no extra cost. One weekday is a UI simplification, not a rule.
+
+---
+
+## Phase 1 - Database
+
+| File | Change | Why |
+|---|---|---|
+| `backend/migrations/000023_calendar_start_time.up.sql` | `alter table calendar_events add column if not exists start_time time;` Nullable, no default, no backfill. Column comment says "local wall-clock time in America/New_York; NULL = all day". | Every existing row stays all day, which is what it is today. `if not exists` because prod has drifted from local before (known-quirks, migration 000001). |
+| `backend/migrations/000023_calendar_start_time.down.sql` | `alter table calendar_events drop column if exists start_time;` | Clean rollback; nothing else depends on it. |
+
+No migration for the repeat change: `recurrence_rule` is already free RRULE text, and the
+shape CHECK from `000016` already allows `BYDAY=1SU,3SU`.
+
+## Phase 2 - Backend
+
+Tests first, per the TDD rule.
+
+| File | Change | Why |
+|---|---|---|
+| `backend/internal/service/rrule_test.go` | New cases: `FREQ=MONTHLY;BYDAY=1SU,3SU` expands to two dates a month in order; `BYDAY=4SU,-1SU` gives one date (not two) in a four-Sunday month; `COUNT=6` counts dates, not months; `BYDAY=1SU,3WE` sorts by date across weekdays; a monthly token without an ordinal is still rejected. | Pins the behaviour before touching the generator, which is the one place a mistake turns into wrong dates on the public calendar. |
+| `backend/internal/service/recurrence_test.go` | `DescribeRRule("FREQ=MONTHLY;BYDAY=1SU,3SU")` -> `every month on the first and third Sunday`. | The admin dashboard's series list uses this text. |
+| `backend/internal/handler/calendar_test.go` | Create with `start_time: "19:00"` -> 201 and echoed back; `"7pm"` / `"25:00"` -> 400; update with `""` clears it; update without the field leaves it alone. | The handler is where a bad time string must stop. |
+| `backend/internal/service/rrule.go` | `validateCombination`: monthly allows several `BYDAY` tokens, each still needing an ordinal. `monthlyDate` -> `monthlyDates`, returning every matching date in the month, sorted, duplicates removed. `ExpandRRule` emits each in turn. | Duplicates matter: "4th and last" are the same day in most months, and one event must not be generated twice. Emitting one by one keeps `COUNT` and the hard caps working unchanged. |
+| `backend/internal/service/recurrence.go` | `DescribeRRule` joins several ordinals ("first and third Sunday"; with different weekdays, "first Sunday and third Wednesday"). | Readable series names. |
+| `backend/internal/model/types.go` | `CalendarEvent.StartTime *string json:"start_time,omitempty"` (`HH:MM`, 24-hour). Same field on the create and update requests. Validation: `^([01]\d|2[0-3]):[0-5]\d$`. On update, `nil` = leave alone, `""` = clear. | 24-hour on the wire so nothing is lost to "PM" parsing. The nil-vs-empty split is the `notes` pattern; it means a partial update can never silently wipe a time. |
+| `backend/internal/repository/calendar.go` | Read `to_char(e.start_time, 'HH24:MI')` in both month queries, the third read, `GetEventByID`, and every `RETURNING`. Write it in `InsertEvent`, `InsertSeries`, `UpdateEvent` (guarded by a presence flag), `seriesUpdateSQL` (same guard), and copy it in `AppendOccurrences`. Month order becomes `ORDER BY e.date, e.start_time NULLS FIRST, e.created_at`. | Repeating events copy the time to every date. A series-wide edit can move bible study from 7:00 to 7:30 for "this and following", the same as a title. All-day items (birthdays) list first in a day, then timed events in clock order. |
+| `backend/internal/repository/assistant.go` | Include the time in the upcoming-events text when present. | The site assistant can then answer "what time is bible study". |
+| `backend/internal/service/calendar.go` | Pass `StartTime` through create, update and the series paths. No new logic. | Keeps the layer as the home for rules if any appear. |
+
+Not touched: translation. A time is not text, so it is never queued, and nothing lands in the review queue.
+
+## Phase 3 - Frontend form
+
+| File | Change | Why |
+|---|---|---|
+| `frontend/components/features/calendar/types.ts` | `start_time?: string \| null` on `CalendarEvent`. | Type matches the API. |
+| `frontend/lib/calendar.ts` | Send `start_time` on create; on update send the value or `""` to clear. | Same shape the backend validates. |
+| `frontend/components/features/calendar/EventModal.tsx` | `<input type="time">` beside the date, labelled "Time", empty by default. No helper text. | On a phone this opens the native time wheel. Empty = all day, so birthdays need no extra step. |
+| `frontend/components/features/calendar/RecurrenceField.tsx` | Monthly weekday line becomes the chip row above. `readRule`/`buildRule` handle several `BYDAY` tokens; the event's own chip is locked on. | The only UI change for repeats, and only inside Custom. |
+| `frontend/messages/en.json`, `vi.json` | Any new labels ("Time", chip labels) in both languages. | No mixed-language UI. |
+
+## Phase 4 - Display
+
+| File | Change | Why |
+|---|---|---|
+| `frontend/lib/event-time.ts` + `frontend/lib/__tests__/event-time.test.ts` | `formatEventTime("19:00", locale)` via `Intl.DateTimeFormat`: `7:00 PM` in English, `19:00` in Vietnamese. Test written first; npm script `test:event-time`. | One formatter, so every surface agrees. Each language gets its own convention with no translation. |
+| `frontend/components/features/calendar/DayEventsModal.tsx` | Time before the title for timed events; nothing for all day. | The day sheet is where people look for "what time". |
+| Month grid chips, PNG export | **Not in v1.** | Cells are already at their budget (`DESKTOP_CELL_BUDGET`). Easy to add later once you see times in the day sheet. |
+
+## Phase 5 - Docs (same commit)
+
+`docs/agents/database.md` (new column + fix the stale `000015` snippet to the `000016` shape),
+`docs/api.md` (`start_time` on calendar event shapes), `docs/agents/backend.md` (rrule subset now
+allows several monthly ordinals), `docs/components.md` (EventModal, RecurrenceField, DayEventsModal),
+`docs/progress.md` write-up.
+
+---
+
+## End-to-end flow
+
+```
+Admin: Bible study, Thu Dec 3, Time 7:00 PM, Custom -> monthly -> [1st][3rd] Thursday
+  -> POST /api/v1/calendar/events  { start_time: "19:00", recurrence: "FREQ=MONTHLY;BYDAY=1TH,3TH" }
+  -> handler validates the time format + ParseRRule accepts the rule
+  -> rrule.go expands once: Dec 3, Dec 17, Jan 7, Jan 21, ...
+  -> rows inserted, each with start_time 19:00; only the anchor is queued for translation
+Visitor opens December
+  -> GET month -> rows ordered by date, then time
+  -> day sheet: "7:00 PM  Bible study" (en) / "19:00  Học Kinh Thánh" (vi)
+```
+
+## Security callouts
+
+- `start_time` is validated by regex in Go and by the `time` type in Postgres, so nothing
+  but a real time reaches the database or the page.
+- No new endpoint, no auth change. Writes stay behind `RequireAdmin`; month reads stay public,
+  and a time is no more private than the date beside it.
+- The `nil` vs `""` split on update means no partial update can erase a time by omission.
+
+## Scope estimate
+
+| Phase | Time |
+|---|---|
+| 1 Database | 15 min |
+| 2 Backend (tests + generator + start_time through every query) | 2-3 h |
+| 3 Form | 1.5 h |
+| 4 Display | 45 min |
+| 5 Docs | 45 min |
+
+## Open choices for the owner
+
+1. Show the time on desktop grid chips too (`7p Bible study`), or day sheet only for now? Plan says day sheet only.
+2. Time in the PNG export? Plan says no.
+
+---
+
 # BUILT 2026-11-15 - Calendar export: one typeface, and a dark mode that is actually bright
 
 **Status:** built as planned. Owner's answers to the two open choices: fonts in the PNG only;

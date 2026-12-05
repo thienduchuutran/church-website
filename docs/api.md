@@ -790,6 +790,7 @@ Tags are reusable labels created by admins and can be applied to multiple galler
   "id": "uuid",
   "date": "2026-05-22",
   "end_date": "2026-05-25",
+  "start_time": "19:00",
   "title": "Youth Camp",
   "event_type": "general",
   "icon": "star",
@@ -810,6 +811,8 @@ Tags are reusable labels created by admins and can be applied to multiple galler
   "machine_translated": true
 }
 ```
+`start_time` (migration `000023`) is the local start time as 24-hour `HH:MM` - a Saugus wall-clock time with no zone, never an instant. It is **omitted for an all-day event**, which is every event authored before the migration. On create, send `"HH:MM"` or omit/`null`/`""` for all day. On update it follows the `notes` pattern, not `end_date`'s: **omit it to leave the stored time alone**, send `""` to clear it to all day, or `"HH:MM"` to set it. Anything else (`"7pm"`, `"19:00:00"`, `"24:00"`) is a `400`. With `scope=following` or `scope=series` a time change applies to every occurrence in scope, like a title change. The month read orders each day all-day first, then by `start_time`. Display formatting is the client's job (`frontend/lib/event-time.ts`: `7:00 PM` in English, `19:00` in Vietnamese), so the field is never translated.
+
 `date` is a `YYYY-MM-DD` string (no time component) - the first day of the event. `end_date` is the inclusive last day of a multi-day span (also `YYYY-MM-DD`); it is **omitted/null for a single-day event**, and when set must be `>= date` (enforced by request validation and a DB `CHECK`). A multi-day event renders as a banner ribbon spanning its days, and the month query returns it for **every** month its range overlaps (a span crossing a month boundary appears in both). `event_type` is a **slug from the `calendar_event_types` table**, not a fixed enum - the six built-ins are `birthday`, `bible_study`, `general`, `announcement`, `prayer`, `graduation`, and admins create more at runtime via `POST /api/v1/calendar/event-types`. Request validation only checks shape (`^[a-z0-9_]{1,40}$`); existence is enforced by the foreign key and a pre-flight check in the service. `icon` is a Phosphor icon key (one of: `cake`, `book-open`, `bell`, `heart`, `star`, `users`, `music-notes`, `cross`, `flame`, `sparkle`, `graduation-cap`) **or `none`**, which renders the event with no icon at all. `color` is either a named palette key (`slate`, `red`, `amber`, `emerald`, `sky`, `violet`, `rose`, `stone`, `black`) **or a 6-digit hex** like `#2E7D9A`. Named keys carry hand-tuned tints; a hex is expanded client-side by `deriveRamp` (`frontend/lib/color.ts`) into the same four values, with the derived text color guaranteed to clear WCAG AA against both white and its own highlight tint. `private_address` is returned to admins always, and to the public **only when `address_public` is `true`**; otherwise public viewers see `null` even when an address exists. `address_public` defaults to `false` (privacy-safe). The PNG export is admin-driven, so it always includes the address regardless of this flag. `machine_translated` follows the same rule as on Post.
 
 `place` and `place_id` (migration `000014`) are the **venue** `private_address` resolved to. Both are omitted when the event has no address, and on every event last saved before `000014` (there is no backfill; they populate on the next save).

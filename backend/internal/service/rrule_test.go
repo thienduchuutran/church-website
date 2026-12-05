@@ -125,11 +125,43 @@ func TestExpandStopsAtHorizon(t *testing.T) {
 	}
 }
 
+// "1st and 3rd Sunday": two dates a month, in calendar order, and COUNT counts
+// dates rather than months - six meetings is three months, not six.
+func TestExpandMonthlySeveralOrdinals(t *testing.T) {
+	// 2026-11-01 is the first Sunday of November.
+	got := expand(t, "2026-11-01", "FREQ=MONTHLY;BYDAY=1SU,3SU;COUNT=6", "", "2030-01-01")
+	eq(t, got, []string{"2026-11-01", "2026-11-15", "2026-12-06", "2026-12-20", "2027-01-03", "2027-01-17"})
+}
+
+// Starting on the 3rd Sunday must not reach back to the 1st Sunday of the same
+// month, which is before the series began.
+func TestExpandMonthlySeveralOrdinalsStartsOnTheStart(t *testing.T) {
+	got := expand(t, "2026-11-15", "FREQ=MONTHLY;BYDAY=1SU,3SU;COUNT=3", "", "2030-01-01")
+	eq(t, got, []string{"2026-11-15", "2026-12-06", "2026-12-20"})
+}
+
+// "4th and last" are the same Sunday in a month that has only four. That day
+// must be generated once, not twice - a duplicate would be two identical chips
+// on the public calendar.
+func TestExpandMonthlyOverlappingOrdinalsAreDeduplicated(t *testing.T) {
+	// November 2026 and January 2027 have five Sundays; December and February four.
+	got := expand(t, "2026-11-22", "FREQ=MONTHLY;BYDAY=4SU,-1SU", "2027-02-28", "2030-01-01")
+	eq(t, got, []string{"2026-11-22", "2026-11-29", "2026-12-27", "2027-01-24", "2027-01-31", "2027-02-28"})
+}
+
+// The form only builds one weekday, but an imported Google rule can mix them,
+// and tokens can arrive out of order. Dates still come out chronologically.
+func TestExpandMonthlyMixedWeekdaysSortByDate(t *testing.T) {
+	got := expand(t, "2026-11-01", "FREQ=MONTHLY;BYDAY=3WE,1SU;COUNT=4", "", "2030-01-01")
+	eq(t, got, []string{"2026-11-01", "2026-11-18", "2026-12-06", "2026-12-16"})
+}
+
 func TestParseRRuleRoundTrips(t *testing.T) {
 	for _, in := range []string{
 		"FREQ=WEEKLY",
 		"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR",
 		"FREQ=MONTHLY;BYDAY=1SU",
+		"FREQ=MONTHLY;BYDAY=1SU,3SU",
 		"FREQ=MONTHLY;BYMONTHDAY=15;COUNT=6",
 		"FREQ=YEARLY",
 	} {
@@ -155,7 +187,7 @@ func TestParseRRuleRejectsWhatItCannotExpand(t *testing.T) {
 		"FREQ=WEEKLY;BYDAY=1SU",
 		"FREQ=MONTHLY;BYDAY=SU",
 		"FREQ=MONTHLY;BYMONTHDAY=15;BYDAY=1SU",
-		"FREQ=MONTHLY;BYDAY=1SU,2MO",
+		"FREQ=MONTHLY;BYDAY=1SU,SU",
 		"FREQ=YEARLY;BYDAY=MO",
 		"FREQ=WEEKLY;INTERVAL=0",
 		"FREQ=WEEKLY;COUNT=0",

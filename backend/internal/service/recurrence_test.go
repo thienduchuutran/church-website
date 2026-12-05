@@ -14,6 +14,21 @@ func mustDate(t *testing.T, s string) time.Time {
 	return d
 }
 
+// The admin dashboard names each series with this text, so a multi-week monthly
+// rule must read as a sentence rather than falling back to the raw rule string.
+func TestDescribeRRuleMonthlySeveralOrdinals(t *testing.T) {
+	cases := map[string]string{
+		"FREQ=MONTHLY;BYDAY=1SU":     "every month on the first Sunday",
+		"FREQ=MONTHLY;BYDAY=1SU,3SU": "every month on the first and third Sunday",
+		"FREQ=MONTHLY;BYDAY=1SU,3WE": "every month on the first Sunday and third Wednesday",
+	}
+	for rule, want := range cases {
+		if got := DescribeRRule(rule); got != want {
+			t.Errorf("DescribeRRule(%q) = %q, want %q", rule, got, want)
+		}
+	}
+}
+
 // A leap-day birthday is the case the whole February rule exists for, and the
 // thing that must NOT happen is the one Go's AddDate would do on its own:
 // rolling the date into March. Checked across a full leap cycle so the

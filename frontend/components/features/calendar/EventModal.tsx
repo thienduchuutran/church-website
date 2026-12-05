@@ -125,6 +125,9 @@ export default function EventModal({
   // Multi-day span. startDate is the event's day (fixed); a span exists only
   // when an end date past the start is set. Initialized from the loaded event.
   const startDate = date ?? event?.date ?? ''
+  // "HH:MM" or '' for all day - the exact value <input type="time"> produces,
+  // so it goes to the API as-is with no parsing in between.
+  const [startTime, setStartTime] = useState(event?.start_time ?? '')
   const [endDate, setEndDate] = useState(event?.end_date ?? '')
   const [multiDay, setMultiDay] = useState(!!event?.end_date)
   // The event's repeat rule, as RRULE text plus its optional end date. On edit
@@ -484,7 +487,7 @@ export default function EventModal({
         // recurrence_until only travels when the admin actually picked a date.
         // Sending an empty string would be a third state the backend has to
         // interpret, and it already has two that mean something.
-        await createEvent({ date, end_date: computedEndDate, title, event_type: eventType, icon, color, private_address: showAddress ? (privateAddress || null) : null, address_public: showAddress ? addressPublic : false, notes: notes || null, recurrence: recurrence.rule || null, recurrence_until: recurrence.rule && recurrence.until ? recurrence.until : null }, accessToken)
+        await createEvent({ date, end_date: computedEndDate, start_time: startTime || null, title, event_type: eventType, icon, color, private_address: showAddress ? (privateAddress || null) : null, address_public: showAddress ? addressPublic : false, notes: notes || null, recurrence: recurrence.rule || null, recurrence_until: recurrence.rule && recurrence.until ? recurrence.until : null }, accessToken)
       } else if (mode === 'edit' && event) {
         // A rule change rebuilds the series' future, so it can only mean the
         // whole series - the backend rejects any other scope for it. Asking the
@@ -527,7 +530,7 @@ export default function EventModal({
           setSaving(false)
           return
         }
-        await updateEvent(event.id, { title, event_type: eventType, icon, color, private_address: showAddress ? (privateAddress || null) : null, address_public: showAddress ? addressPublic : false, notes: notes || null, end_date: computedEndDate, recurrence: recurrenceChanged ? recurrence.rule : null, recurrence_until: recurrenceChanged && recurrence.until ? recurrence.until : null, recurrence_cleanup: cleanup }, scope, accessToken)
+        await updateEvent(event.id, { title, event_type: eventType, icon, color, private_address: showAddress ? (privateAddress || null) : null, address_public: showAddress ? addressPublic : false, notes: notes || null, end_date: computedEndDate, start_time: startTime, recurrence: recurrenceChanged ? recurrence.rule : null, recurrence_until: recurrenceChanged && recurrence.until ? recurrence.until : null, recurrence_cleanup: cleanup }, scope, accessToken)
       }
       onSaved()
       handleClose()
@@ -771,6 +774,39 @@ export default function EventModal({
                     New types are saved for everyone and start with the icon and color selected below.
                   </p>
                 )}
+              </div>
+
+              {/* Time - optional. Empty means all day, which is right for
+                  birthdays and holidays, so the default needs no action. On a
+                  phone the native picker opens (the iOS time wheel). The clear
+                  button exists because desktop browsers give no obvious way to
+                  empty a time input once it has a value. */}
+              <div className="flex flex-col gap-2">
+                <label
+                  htmlFor="event-start-time"
+                  className="font-display text-[11px] font-semibold tracking-wider uppercase text-muted"
+                >
+                  Time
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="event-start-time"
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="rounded-lg border border-border bg-background px-3 py-2 font-sans text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent/40"
+                  />
+                  {startTime && (
+                    <button
+                      type="button"
+                      onClick={() => setStartTime('')}
+                      aria-label="Clear time"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-accent/40"
+                    >
+                      <X size={14} weight="bold" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Dates - optional multi-day span. The start date is the event's

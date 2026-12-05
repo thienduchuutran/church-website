@@ -127,6 +127,7 @@ frontend/
 │   ├── confirm.tsx                     ← ConfirmProvider + useConfirm() promise dialog. NEVER use window.confirm/alert/prompt
 │   ├── edit-modal.tsx                  ← EditModalProvider + useEditModal hook (in-place edit)
 │   ├── pages.ts                        ← Page-content API service. Typed { sections, blocks, machine_translated } response; replacePageBlocks is a FULL replace (absent blocks are deleted server-side)
+│   ├── event-time.ts                   ← formatEventTime: a calendar start_time ("19:00") as "7:00 PM" (en) / "19:00" (vi); formats in UTC so no zone shifts it. `npm run test:event-time`
 │   ├── places.ts                       ← groupEventsByPlace: the calendar's Locations strip, one row per VENUE not per event. A plain group-by on event.place.id - all address matching lives server-side (see below). `npm run test:places`
 │   ├── post-types.ts                   ← Form state types, payload mapper, type-config tables
 │   ├── posts.ts                        ← Post API service (list/get takes optional locale)
@@ -243,6 +244,13 @@ Three rules that are easy to break:
   dates. Seed it from the SERIES ANCHOR's `recurrence_rule` - a generated
   sibling carries none and would otherwise show "does not repeat" for an event
   that plainly does.
+- **Monthly can name several weeks** ("1st and 3rd Thursday") through
+  `MonthlyWeekdayRow` in the Custom panel. The event's own week is locked on.
+  See `docs/components.md` -> `EventModal` -> "Repeats - several weeks of the month".
+- **Times are formatted in one place.** `start_time` arrives as `"HH:MM"`;
+  render it only through `formatEventTime(startTime, locale)` in
+  `lib/event-time.ts`, never by slicing the string. It formats in UTC on purpose
+  so a visitor's own time zone can never shift a Saugus wall-clock time.
 
 The grid, the birthdays strip, `laneOf` and the PNG export needed **no changes**
 at all: a generated occurrence is a real row with its own id and date, so

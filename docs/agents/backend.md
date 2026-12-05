@@ -304,6 +304,25 @@ Supported: `FREQ` DAILY/WEEKLY/MONTHLY/YEARLY, `INTERVAL`, `BYDAY` (plain for
 weekly, ordinal like `1SU`/`-1SU` for monthly), `BYMONTHDAY`, `COUNT`. `UNTIL`
 is rejected in the rule - the "ends on" date is the `recurrence_until` column.
 
+**A monthly rule may name several weeks** (since 2026-12-05): `BYDAY=1SU,3SU`
+is "1st and 3rd Sunday". Every monthly token still needs an ordinal. `monthlyDates`
+returns each month's dates **sorted and de-duplicated** - "4th and last" are the
+same day in a four-Sunday month and must not be generated twice - and `ExpandRRule`
+emits them one at a time, so `COUNT` counts dates, not months. The form only
+builds one weekday (the event's own); the parser also accepts mixed weekdays
+(`1SU,3WE`) because an imported Google rule can carry them, and the generator
+costs nothing extra for it. `DescribeRRule` says the weekday once when they all
+match ("first and third Sunday").
+
+**Start time** (`start_time`, migration `000023`) is a plain `time`, read as
+`to_char(start_time, 'HH24:MI')` everywhere. It is copied to every occurrence by
+`InsertSeries` and `AppendOccurrences`, and `seriesUpdateSQL` includes it -
+unlike the date, a time IS descriptive, so "this and following" can move bible
+study from 7:00 to 7:30. Updates are presence-guarded (`nil` = untouched, `""` =
+clear) so a partial update cannot wipe it. Month reads order
+`date, start_time NULLS FIRST, created_at`. The assistant's calendar context
+appends "at HH:MM (America/New_York)" when a time is set.
+
 **`recurrence_rule` on a read describes the SERIES, not the row.** The column is
 stored on the anchor only, but `GetEventsByMonth` self-joins
 `calendar_events a ON a.id = e.series_id` so every occurrence reports its

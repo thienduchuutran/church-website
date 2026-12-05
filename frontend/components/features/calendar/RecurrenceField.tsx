@@ -163,7 +163,7 @@ function buildRule(r: ReturnType<typeof readRule>): string {
   if (r.interval > 1) parts.push(`INTERVAL=${r.interval}`)
   if (r.freq === 'WEEKLY' && r.byDay.length > 0) parts.push(`BYDAY=${r.byDay.join(',')}`)
   if (r.freq === 'MONTHLY') {
-    if (r.byDay.length === 1) parts.push(`BYDAY=${r.byDay[0]}`)
+    if (r.byDay.length > 0) parts.push(`BYDAY=${r.byDay.join(',')}`)
     else if (r.byMonthDay > 0) parts.push(`BYMONTHDAY=${r.byMonthDay}`)
   }
   if (r.count > 0) parts.push(`COUNT=${r.count}`)
@@ -184,7 +184,7 @@ function CustomPanel({
   const set = (next: Partial<ReturnType<typeof readRule>>) =>
     onChange({ ...value, rule: buildRule({ ...r, ...next }) })
 
-  const monthlyMode = r.byDay.length === 1 ? 'weekday' : 'date'
+  const monthlyMode = r.byDay.length > 0 ? 'weekday' : 'date'
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface/50 p-3">
@@ -254,25 +254,12 @@ function CustomPanel({
             />
             On day {r.byMonthDay || start.getDate()} of the month
           </label>
-          <label className="flex items-center gap-2 font-sans text-sm text-foreground">
-            <input
-              type="radio"
-              name="monthly-mode"
-              checked={monthlyMode === 'weekday'}
-              onChange={() => {
-                const { nth, isLast } = weekdayPosition(start)
-                const ord = isLast && nth >= 4 ? -1 : nth
-                set({ byDay: [`${ord}${DAY_CODES[start.getDay()]}`], byMonthDay: 0 })
-              }}
-              className="accent-primary"
-            />
-            On the{' '}
-            {(() => {
-              const { nth, isLast } = weekdayPosition(start)
-              return isLast && nth >= 4 ? 'last' : ORDINALS[nth]
-            })()}{' '}
-            {DAY_NAMES[start.getDay()]}
-          </label>
+          <MonthlyWeekdayRow
+            start={start}
+            selected={monthlyMode === 'weekday'}
+            byDay={r.byDay}
+            onChange={(byDay) => set({ byDay, byMonthDay: 0 })}
+          />
           <span className="font-sans text-xs text-muted">
             A day-of-month that a short month does not have moves to its last day, so nothing is
             silently skipped.
@@ -281,6 +268,97 @@ function CustomPanel({
       )}
 
       <EndsPanel value={value} onChange={onChange} startDate={startDate} allowCount />
+    </div>
+  )
+}
+
+// --- Monthly by weekday -----------------------------------------------------
+
+// The weeks of the month a monthly rule can name, in the order the chips show.
+// No "5th": a fifth weekday exists in only some months, which is what Last is
+// for - the presets above already say "last" instead of "fifth".
+const MONTH_WEEKS: { ord: number; label: string }[] = [
+  { ord: 1, label: '1st' },
+  { ord: 2, label: '2nd' },
+  { ord: 3, label: '3rd' },
+  { ord: 4, label: '4th' },
+  { ord: -1, label: 'Last' },
+]
+
+// "On the [1st] 2nd [3rd] 4th Last Thursday": pick one or more weeks of the
+// month for the event's own weekday.
+//
+// The weekday is not a choice here - it comes from the event's date, the same
+// as the single-week version this replaced, so the row adds tap targets but no
+// new dropdown. The chip for the event's own week is selected and locked: the
+// first row of a series IS the event's date, so a rule that skipped it would
+// describe a series that does not start where the event does. Locking removes
+// that mistake instead of explaining it.
+function MonthlyWeekdayRow({
+  start,
+  selected,
+  byDay,
+  onChange,
+}: {
+  start: Date
+  selected: boolean
+  byDay: string[]
+  onChange: (byDay: string[]) => void
+}) {
+  const code = DAY_CODES[start.getDay()]
+  const { nth, isLast } = weekdayPosition(start)
+  const ownOrd = isLast && nth >= 4 ? -1 : nth
+
+  // Only tokens for this weekday become chips. Ordering by MONTH_WEEKS keeps
+  // the rule text stable (1TH,3TH, never 3TH,1TH) whatever order they were tapped.
+  const active = new Set(
+    byDay.filter((t) => t.endsWith(code)).map((t) => Number(t.slice(0, -2))),
+  )
+  active.add(ownOrd)
+  const build = (ords: Set<number>) =>
+    MONTH_WEEKS.filter((w) => ords.has(w.ord)).map((w) => `${w.ord}${code}`)
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 font-sans text-sm text-foreground">
+      <label className="flex items-center gap-2">
+        <input
+          type="radio"
+          name="monthly-mode"
+          checked={selected}
+          onChange={() => onChange([`${ownOrd}${code}`])}
+          className="accent-primary"
+        />
+        On the
+      </label>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Weeks of the month">
+        {MONTH_WEEKS.map((w) => {
+          const on = selected && active.has(w.ord)
+          const locked = w.ord === ownOrd
+          return (
+            <button
+              key={w.ord}
+              type="button"
+              aria-pressed={on}
+              disabled={selected && locked}
+              onClick={() => {
+                const next = new Set(selected ? active : [ownOrd])
+                if (next.has(w.ord)) next.delete(w.ord)
+                else next.add(w.ord)
+                next.add(ownOrd)
+                onChange(build(next))
+              }}
+              className={[
+                'rounded-full px-3 py-1 font-display text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                on ? 'bg-primary text-white' : 'border border-border text-muted hover:bg-surface',
+                selected && locked ? 'cursor-default' : '',
+              ].join(' ')}
+            >
+              {w.label}
+            </button>
+          )
+        })}
+      </div>
+      <span>{DAY_NAMES[start.getDay()]}</span>
     </div>
   )
 }

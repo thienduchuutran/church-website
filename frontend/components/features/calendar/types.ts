@@ -98,6 +98,10 @@ export interface CalendarEvent {
   // Inclusive last day of a multi-day span (YYYY-MM-DD). Omitted/null for a
   // single-day event. Drives the banner ribbon in the grid.
   end_date?: string | null
+  // Local start time as 24-hour "HH:MM" (Saugus wall clock, migration 000023).
+  // Absent for an all-day event. Format for display with lib/event-time.ts,
+  // never by hand, so English and Vietnamese each get their own convention.
+  start_time?: string | null
   title: string
   event_type: CalendarEventType
   icon: string

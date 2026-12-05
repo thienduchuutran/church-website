@@ -168,11 +168,13 @@ func (r RRule) validateCombination() error {
 		if r.ByMonthDay != 0 && len(r.ByDay) > 0 {
 			return fmt.Errorf("a monthly rule takes BYMONTHDAY or BYDAY, not both")
 		}
-		if len(r.ByDay) > 1 {
-			return fmt.Errorf("a monthly rule takes at most one BYDAY entry")
-		}
-		if len(r.ByDay) == 1 && r.ByDay[0].Ordinal == 0 {
-			return fmt.Errorf("a monthly BYDAY needs an ordinal, e.g. 1SU or -1SU")
+		// Several entries are allowed ("1st and 3rd Sunday", 1SU,3SU), but each
+		// one needs an ordinal: a bare SU on a monthly rule means "every Sunday
+		// of the month" in the spec, which is a weekly rule wearing a disguise.
+		for _, d := range r.ByDay {
+			if d.Ordinal == 0 {
+				return fmt.Errorf("a monthly BYDAY needs an ordinal, e.g. 1SU or -1SU")
+			}
 		}
 	case "DAILY", "YEARLY":
 		if len(r.ByDay) > 0 || r.ByMonthDay != 0 {
@@ -289,12 +291,13 @@ func ExpandRRule(start time.Time, r RRule, until *time.Time, horizon time.Time) 
 		first := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location())
 		for m := 0; m < maxIterations; m++ {
 			month := addMonths(first, m*r.Interval)
-			d, ok := monthlyDate(month, start, r)
-			if !ok {
-				continue // this month has no matching date; try the next
-			}
-			if !emit(d) {
-				return out, nil
+			// A month can hold several dates ("1st and 3rd Sunday") or none
+			// (a fifth Sunday in a four-Sunday month). Emitting them one at a
+			// time keeps COUNT counting dates and the caps working unchanged.
+			for _, d := range monthlyDates(month, start, r) {
+				if !emit(d) {
+					return out, nil
+				}
 			}
 		}
 	case "YEARLY":
@@ -323,6 +326,33 @@ func weekOffsets(start time.Time, days []DayToken) []int {
 	}
 	sort.Ints(offs)
 	return offs
+}
+
+// monthlyDates returns every date a monthly rule produces inside one month,
+// sorted and with duplicates removed.
+//
+// Duplicates are real, not theoretical: "4th and last Sunday" name the same day
+// in any month with only four Sundays, and generating it twice would put two
+// identical chips on the public calendar. Sorting matters because the tokens
+// can arrive in any order (an imported rule may say 3WE,1SU), while emit()
+// expects dates in calendar order so COUNT stops at the right one.
+func monthlyDates(month time.Time, start time.Time, r RRule) []time.Time {
+	if len(r.ByDay) == 0 {
+		d, _ := monthlyDate(month, start, r)
+		return []time.Time{d}
+	}
+	seen := map[int]bool{}
+	var out []time.Time
+	for _, tok := range r.ByDay {
+		d, ok := nthWeekdayOfMonth(month, tok)
+		if !ok || seen[d.Day()] {
+			continue
+		}
+		seen[d.Day()] = true
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out
 }
 
 // monthlyDate places one occurrence inside a month.

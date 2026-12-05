@@ -97,7 +97,7 @@ func (r *AssistantRepository) SearchCalendarEvents(ctx context.Context, keywords
 	}
 
 	query := fmt.Sprintf(`
-		SELECT id, date, title, event_type, COALESCE(notes, '')
+		SELECT id, date::text, COALESCE(to_char(start_time, 'HH24:MI'), ''), title, event_type, COALESCE(notes, '')
 		FROM calendar_events
 		WHERE %s
 		ORDER BY date ASC
@@ -114,8 +114,8 @@ func (r *AssistantRepository) SearchCalendarEvents(ctx context.Context, keywords
 	var contextTexts []string
 	for rows.Next() {
 		var id, title, eventType, notes string
-		var date interface{}
-		if err := rows.Scan(&id, &date, &title, &eventType, &notes); err != nil {
+		var date, startTime string
+		if err := rows.Scan(&id, &date, &startTime, &title, &eventType, &notes); err != nil {
 			return nil, nil, fmt.Errorf("scan calendar row: %w", err)
 		}
 		sources = append(sources, model.AssistantSource{
@@ -123,7 +123,7 @@ func (r *AssistantRepository) SearchCalendarEvents(ctx context.Context, keywords
 			Type:  "calendar_event",
 			Title: title,
 		})
-		snippet := fmt.Sprintf("[CALENDAR %s] %s on %v", strings.ToUpper(eventType), title, date)
+		snippet := fmt.Sprintf("[CALENDAR %s] %s on %s", strings.ToUpper(eventType), title, date) + atTime(startTime)
 		if notes != "" {
 			if len(notes) > 300 {
 				notes = notes[:300] + "..."
@@ -231,7 +231,7 @@ func (r *AssistantRepository) GetUpcomingEvents(ctx context.Context, limit int) 
 // regardless of keyword match. Used to provide general calendar context.
 func (r *AssistantRepository) GetUpcomingCalendarEvents(ctx context.Context, limit int) ([]model.AssistantSource, []string, error) {
 	query := `
-		SELECT id, date, title, event_type, COALESCE(notes, '')
+		SELECT id, date::text, COALESCE(to_char(start_time, 'HH24:MI'), ''), title, event_type, COALESCE(notes, '')
 		FROM calendar_events
 		WHERE date >= CURRENT_DATE
 		ORDER BY date ASC
@@ -247,8 +247,8 @@ func (r *AssistantRepository) GetUpcomingCalendarEvents(ctx context.Context, lim
 	var contextTexts []string
 	for rows.Next() {
 		var id, title, eventType, notes string
-		var date interface{}
-		if err := rows.Scan(&id, &date, &title, &eventType, &notes); err != nil {
+		var date, startTime string
+		if err := rows.Scan(&id, &date, &startTime, &title, &eventType, &notes); err != nil {
 			return nil, nil, fmt.Errorf("scan upcoming calendar event: %w", err)
 		}
 		sources = append(sources, model.AssistantSource{
@@ -256,7 +256,7 @@ func (r *AssistantRepository) GetUpcomingCalendarEvents(ctx context.Context, lim
 			Type:  "calendar_event",
 			Title: title,
 		})
-		snippet := fmt.Sprintf("[UPCOMING CALENDAR %s] %s on %v", strings.ToUpper(eventType), title, date)
+		snippet := fmt.Sprintf("[UPCOMING CALENDAR %s] %s on %s", strings.ToUpper(eventType), title, date) + atTime(startTime)
 		if notes != "" {
 			if len(notes) > 300 {
 				notes = notes[:300] + "..."
@@ -307,4 +307,14 @@ func (r *AssistantRepository) GetRecentAnnouncements(ctx context.Context, limit 
 		contextTexts = append(contextTexts, snippet)
 	}
 	return sources, contextTexts, rows.Err()
+}
+
+// atTime renders a calendar start time for the assistant's context, or nothing
+// for an all-day event. Without it the assistant can say which day bible study
+// is but not what time, which is the question people actually ask.
+func atTime(hhmm string) string {
+	if hhmm == "" {
+		return ""
+	}
+	return " at " + hhmm + " (America/New_York)"
 }

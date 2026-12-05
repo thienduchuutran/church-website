@@ -132,6 +132,7 @@ create table calendar_events (
   id           uuid primary key default gen_random_uuid(),
   date         date not null,
   end_date     date,                            -- inclusive last day of a multi-day span
+  start_time   time,                            -- local wall-clock start (America/New_York); NULL = all day (000023)
   title        text not null,
   event_type   text not null default 'general'  -- FK -> calendar_event_types(slug)
                  references calendar_event_types(slug)
@@ -147,6 +148,8 @@ create table calendar_events (
   updated_at   timestamptz default now()
 );
 ```
+
+> `start_time` (migration `000023`) is a plain `time`, not `timestamptz`, for the same reason `date` is a plain `date`: "7:00 PM in Saugus" is a wall-clock fact, not an instant, and the church is in one place. Storing a zone would invite the slip where a 9 PM Thursday event is filed as 2 AM Friday UTC. Anything that speaks UTC to the outside (an `.ics` importer, a phone feed) converts at its own edge. NULL means all day and is every row authored before the migration - no backfill. Copied to every occurrence of a series; read as `to_char(start_time, 'HH24:MI')`.
 
 > `place_id` (migration `000014`) is the resolved venue behind `private_address`. The two coexist on purpose: `private_address` stays the source of truth for what this event's admin typed and is what `address_public` gates, while `place_id` answers "which venue is that" so the Locations strip can group. Nullable and never backfilled - pre-`000014` events render address-only until they are next saved.
 
@@ -168,15 +171,19 @@ the condition under which this decision expires are in `DECISIONS.md`
 (2026-09-14).
 
 ```sql
+-- Current shape. 000015 added the columns with recurrence_rule limited to
+-- 'weekly' | 'yearly'; 000016 widened it to RRULE text and re-shaped the CHECK
+-- the same day. This block shows the result, not the 000015 original.
 alter table calendar_events
   add column series_id        uuid,   -- the ANCHOR occurrence's own id
-  add column recurrence_rule  text,   -- 'weekly' | 'yearly', anchor row only
+  add column recurrence_rule  text,   -- RRULE text, e.g. 'FREQ=MONTHLY;BYDAY=1SU,3SU', anchor row only
   add column recurrence_until date;   -- the admin's "Ends on", anchor row only
 
 alter table calendar_events
   add constraint calendar_events_recurrence_shape check (
-       (recurrence_rule is null     and recurrence_until is null)
-    or (recurrence_rule in ('weekly', 'yearly') and series_id = id)
+       (recurrence_rule is null and recurrence_until is null)
+    or (recurrence_rule ~ '^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Za-z0-9,+-]+)*$'
+        and series_id = id)
   );
 ```
 
@@ -624,6 +631,7 @@ backend/migrations/
 ├── 000020_reactions_created_at.up.sql  ← adds reactions.created_at on production (local already had it from 000001); no back-fill, old rows stay NULL
 ├── 000021_analytics_audience.up.sql    ← audience ('public'|'admin') on analytics_events and in the analytics_daily key; existing rows default public
 ├── 000022_drop_unmatched_request_stats.up.sql ← deletes the "(unmatched)" request-stat rows (CORS preflights recorded before the logger skipped OPTIONS); down is a no-op
+├── 000023_calendar_start_time.up.sql   ← calendar_events += start_time (time, nullable; NULL = all day, no backfill)
 ├── 000013_source_locale.down.sql
 ├── 000014_calendar_places.up.sql       ← calendar_places + calendar_events.place_id (seeds place_name prompt)
 ├── 000014_calendar_places.down.sql

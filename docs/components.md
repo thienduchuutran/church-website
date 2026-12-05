@@ -820,6 +820,14 @@ Saving fires two writes, year first: if that fails the note is untouched and the
 | `onSaved` | `() => void` | Tells `CalendarShell` to refetch the month |
 | `onClose` | `() => void` | Unmount after the exit animation |
 
+### Time (since 2026-12-05)
+
+An optional **Time** field (`<input type="time">`) sits above *Multi-day event*. Empty means all day, so a birthday needs no extra step. On a phone it opens the native picker. A small × appears once a value is set, because desktop browsers give no obvious way to empty a time input. The state holds exactly what the input produces (`"HH:MM"` or `''`), so it goes to the API unparsed: `start_time: startTime || null` on create, and `start_time: startTime` on edit, where `''` tells the backend to clear it. The admin form is English-only like the rest of it; only the public display is localised.
+
+### Repeats - several weeks of the month (since 2026-12-05)
+
+`RecurrenceField`'s Custom panel, monthly mode: the old single line "On the first Thursday" became `MonthlyWeekdayRow`, a chip row: `On the [1st] 2nd [3rd] 4th Last Thursday`. The weekday is still taken from the event's date, so this adds tap targets but no dropdown. The chip for the event's own week is **selected and locked**, because the first row of a series is the event's date and a rule that skipped it would describe a series that starts somewhere else. There is no `5th` chip, since `Last` covers it. Chips are ordered by `MONTH_WEEKS`, so the rule text is stable (`BYDAY=1TH,3TH`) whatever order they were tapped in. Nothing changes for an admin who never opens Custom.
+
 ### The three growable pickers
 
 All three sets used to be closed and could only grow via a deploy. Since migration `000012` an admin grows them at runtime.
@@ -910,6 +918,22 @@ Inline contextual popover that lets an admin pick the accent color for the curre
 **Client component:** yes (state, keyboard + outside-click effects)
 
 ---
+
+## `DayEventsModal`
+The sheet that opens when a day is tapped: every event on that day, with an edit pencil and "Add another" for admins.
+
+**File:** `components/features/calendar/DayEventsModal.tsx` - client component (portal, keyboard, animation state).
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `date` | `string` | `YYYY-MM-DD` of the day shown |
+| `events` | `CalendarEvent[]` | That day's events, already in server order: all day first, then by `start_time` |
+| `isAdmin` | `boolean` | Shows the edit pencil and "Add another" |
+| `onEdit` | `(event) => void` | Opens `EventModal` in edit mode |
+| `onAddNew` | `() => void` | Opens `EventModal` in create mode for this day |
+| `onClose` | `() => void` | Unmount after the exit animation |
+
+**Start time (since 2026-12-05).** A timed event shows its time before the title, formatted by `formatEventTime` (`lib/event-time.ts`) for the page's locale from `useLocale()`: `7:00 PM` in English, `19:00` in Vietnamese. It is in the title's own colour because it sits on the category's light fill, which `colors.text` assumes. All-day events show nothing extra. The month grid chips and the PNG export do **not** show times yet - cells are already at `DESKTOP_CELL_BUDGET`. This sheet is where "what time?" gets answered.
 
 ## `EventChip`
 The "highlighter swipe" chip used to render a single calendar event inside a day cell - bold category-colored text on a saturated marker tint, echoing the hand-made paper calendars.

@@ -164,6 +164,7 @@ func (s *CalendarService) CreateEvent(ctx context.Context, req model.CreateCalen
 	e := &model.CalendarEvent{
 		Date:           req.Date,
 		EndDate:        req.EndDate,
+		StartTime:      blankToNil(req.StartTime),
 		Title:          req.Title,
 		EventType:      req.EventType,
 		Icon:           req.Icon,
@@ -782,6 +783,16 @@ func yearContentTranslatableFields(req model.UpsertYearContentRequest) map[strin
 // nonEmpty drops empty and whitespace-only values, so a cleared field cannot
 // dilute the evidence a populated one gives DetectLocaleFields, nor enqueue a
 // job with nothing to translate.
+// blankToNil turns an empty optional string into nil. Used for start_time on
+// create, where "" and nil both mean "all day": the response then omits the
+// field instead of echoing "start_time": "", so the client sees one shape.
+func blankToNil(s *string) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	return s
+}
+
 func nonEmpty(fields map[string]string) map[string]string {
 	out := map[string]string{}
 	for name, value := range fields {

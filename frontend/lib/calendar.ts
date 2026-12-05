@@ -48,6 +48,8 @@ export async function createEvent(
   payload: {
     date: string
     end_date?: string | null
+    // "HH:MM" (24-hour) or omitted/null for an all-day event.
+    start_time?: string | null
     title: string
     event_type: CalendarEventType
     icon: string
@@ -81,6 +83,10 @@ export async function updateEvent(
     // Always sent on edit (a date string or null) because the backend writes
     // end_date directly - omitting it would clear an existing span.
     end_date?: string | null
+    // "HH:MM" sets the time, '' clears it to all day, and omitting it leaves
+    // the stored time alone - so an edit that never touched the time box can
+    // never wipe it. With scope=following/series it moves every occurrence.
+    start_time?: string
     // Changes how the series repeats. Send null to leave the rule untouched;
     // an empty string means "stop repeating", which keeps the dates already on
     // the calendar and only stops generating more. Accepted only with

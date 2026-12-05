@@ -95,8 +95,8 @@ func DescribeRRule(ruleText string) string {
 		}
 		return every + plural("week", r.Interval)
 	case "MONTHLY":
-		if len(r.ByDay) == 1 {
-			return every + plural("month", r.Interval) + " on the " + ordinalWord(r.ByDay[0].Ordinal) + " " + r.ByDay[0].Weekday.String()
+		if len(r.ByDay) > 0 {
+			return every + plural("month", r.Interval) + " on the " + describeMonthlyDays(r.ByDay)
 		}
 		if r.ByMonthDay > 0 {
 			return fmt.Sprintf("%s%s on day %d", every, plural("month", r.Interval), r.ByMonthDay)
@@ -106,6 +106,32 @@ func DescribeRRule(ruleText string) string {
 		return every + plural("year", r.Interval)
 	}
 	return ruleText
+}
+
+// describeMonthlyDays words a monthly BYDAY list. When every token shares a
+// weekday - the only kind the form builds - the weekday is said once ("first
+// and third Sunday"), which is how a person would say it. Mixed weekdays, which
+// only an import can produce, name each one ("first Sunday and third Wednesday").
+func describeMonthlyDays(days []DayToken) string {
+	sameWeekday := true
+	for _, d := range days[1:] {
+		if d.Weekday != days[0].Weekday {
+			sameWeekday = false
+			break
+		}
+	}
+	words := make([]string, 0, len(days))
+	for _, d := range days {
+		if sameWeekday {
+			words = append(words, ordinalWord(d.Ordinal))
+		} else {
+			words = append(words, ordinalWord(d.Ordinal)+" "+d.Weekday.String())
+		}
+	}
+	if sameWeekday {
+		return joinWords(words) + " " + days[0].Weekday.String()
+	}
+	return joinWords(words)
 }
 
 func plural(word string, n int) string {

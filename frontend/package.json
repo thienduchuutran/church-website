@@ -13,7 +13,8 @@
     "test:color": "node --experimental-strip-types --test lib/__tests__/color.test.ts",
     "test:places": "node --experimental-strip-types --test lib/__tests__/places.test.ts",
     "test:month-cache": "node --experimental-strip-types --test lib/__tests__/month-cache.test.ts",
-    "test:analytics": "node --experimental-strip-types --test lib/__tests__/analytics.test.ts"
+    "test:analytics": "node --experimental-strip-types --test lib/__tests__/analytics.test.ts",
+    "test:event-time": "node --experimental-strip-types --test lib/__tests__/event-time.test.ts"
   },
   "dependencies": {
     "@emoji-mart/data": "^1.2.1",

@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useLocale } from 'next-intl'
 import { X, Plus, PencilSimple } from '@phosphor-icons/react'
 import { CalendarEvent, CalendarEventTypeDef, eventTypeLabel, resolveColor } from './types'
 import { getEventTypes } from '@/lib/calendar'
+import { formatEventTime } from '@/lib/event-time'
 import CalendarIcon from './CalendarIcon'
 import MachineTranslatedBadge from '@/components/ui/MachineTranslatedBadge'
 
@@ -38,6 +40,9 @@ export default function DayEventsModal({
   onAddNew,
   onClose,
 }: DayEventsModalProps) {
+  // The page's language decides the clock: "7:00 PM" in English, "19:00" in
+  // Vietnamese. See lib/event-time.ts.
+  const locale = useLocale()
   const [mounted, setMounted] = useState(false)
   const [closing, setClosing] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -121,6 +126,7 @@ export default function DayEventsModal({
         <div className="overflow-y-auto flex-1 px-4 py-4 flex flex-col gap-2">
           {events.map((e) => {
             const colors = resolveColor(e.color)
+            const time = formatEventTime(e.start_time, locale)
             return (
               <div
                 key={e.id}
@@ -136,6 +142,11 @@ export default function DayEventsModal({
 
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-sm font-semibold leading-tight" style={{ color: colors.text }}>
+                    {/* Time first, because "what time?" is the question this
+                        sheet gets opened to answer. Nothing for an all-day
+                        event. Same colour as the title - it sits on the
+                        category's light fill, which colors.text assumes. */}
+                    {time && <span className="mr-1.5 tabular-nums">{time}</span>}
                     {e.title}
                   </p>
                   <p className="font-display text-[11px] text-muted mt-0.5">
