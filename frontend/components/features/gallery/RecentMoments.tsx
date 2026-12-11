@@ -54,8 +54,10 @@ export default function RecentMoments({ albums, max = 8 }: { albums: Post[]; max
               className="card-lift block overflow-hidden rounded-t-full rounded-b-[14px] bg-panel"
             >
               <div className="relative aspect-[3/4]">
+                {/* The display copy when there is one: it is always under
+                    Vercel's 8,192 px limit, which an original may not be. */}
                 <Image
-                  src={image.storage_url}
+                  src={image.display_url || image.storage_url}
                   alt={albumTitle}
                   fill
                   sizes="(max-width: 640px) 45vw, 220px"

@@ -89,8 +89,10 @@ export default function PostCard({
 
       {heroImage && (
         <div className="relative aspect-video w-full">
+          {/* The display copy when there is one: always under Vercel's
+              8,192 px image limit, and far smaller than the original. */}
           <Image
-            src={heroImage.storage_url}
+            src={heroImage.display_url || heroImage.storage_url}
             alt={post.title}
             fill
             className="object-cover"

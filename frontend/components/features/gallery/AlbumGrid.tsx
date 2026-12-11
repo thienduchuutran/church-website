@@ -79,12 +79,16 @@ export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
               }}
               className="card-lift group relative aspect-square overflow-hidden rounded-lg bg-panel focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
             >
-              {/* Cover image. lazy: covers below the fold wait until they are
-                  scrolled near, so they do not compete with an album being
-                  opened. async: decoding a large cover does not block a tap. */}
+              {/* Cover image: the 640 px thumbnail when the photo has one,
+                  else the original (photos from before the backfill). Its
+                  placeholder colour fills the tile while it loads. lazy: covers
+                  below the fold wait until they are scrolled near, so they do
+                  not compete with an album being opened. async: decoding a
+                  large cover does not block a tap. */}
               {coverImage?.storage_url && (
                 <img
-                  src={coverImage.storage_url}
+                  src={coverImage.thumb_url || coverImage.storage_url}
+                  style={coverImage.placeholder ? { backgroundColor: coverImage.placeholder } : undefined}
                   alt={album.title}
                   loading="lazy"
                   decoding="async"

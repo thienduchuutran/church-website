@@ -5,7 +5,8 @@
 // every photo in the album before it opened. This module gives each slide a
 // size without that download:
 //
-//   - a stored size from the API, once it exists (Phase 2 of the gallery plan)
+//   - the display copy's stored size, for photos that have copies (gallery
+//     Phase 2, migration 000024)
 //   - the size of the cover the visitor just tapped, for the first slide
 //   - otherwise a stand-in box, replaced by the real size when the photo loads
 //
@@ -17,10 +18,12 @@ export interface Size {
   height: number
 }
 
-/** The part of a gallery image the viewer reads. `width` and `height` are not
- *  sent by the API yet; when they are, slides use them and skip the stand-in. */
+/** The part of a gallery image the viewer reads. `storage_url` is the original.
+ *  Photos that have smaller copies also carry `display_url`, and `width` and
+ *  `height` then describe that display copy (after rotation), not the original. */
 export interface AlbumImage {
   storage_url: string
+  display_url?: string | null
   width?: number | null
   height?: number | null
 }
@@ -83,9 +86,13 @@ export function buildAlbumSlides(
   const coverLoaded = cover != null && hasRealSize(cover)
 
   return images.map((image, index) => {
-    const slide: AlbumSlide = hasRealSize(image)
-      ? { src: image.storage_url, alt, width: image.width, height: image.height, sizeKnown: true }
-      : { src: image.storage_url, alt, width: standIn.width, height: standIn.height, sizeKnown: false }
+    // A stored size is only trusted together with the display copy it
+    // describes. Without that copy the slide shows the original, whose size
+    // is learned when it loads.
+    const slide: AlbumSlide =
+      image.display_url && hasRealSize(image)
+        ? { src: image.display_url, alt, width: image.width, height: image.height, sizeKnown: true }
+        : { src: image.storage_url, alt, width: standIn.width, height: standIn.height, sizeKnown: false }
 
     if (index === 0 && coverLoaded) {
       // The cover is already decoded in the grid, so PhotoSwipe can paint it
@@ -94,7 +101,7 @@ export function buildAlbumSlides(
       // Its pixel size is the photo's size only when it is the same file. A
       // thumbnail has the same shape but fewer pixels, and PhotoSwipe never
       // enlarges a slide past its stated size.
-      if (!slide.sizeKnown && cover.src === image.storage_url) {
+      if (!slide.sizeKnown && cover.src === slide.src) {
         slide.width = cover.width
         slide.height = cover.height
         slide.sizeKnown = true

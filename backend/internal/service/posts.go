@@ -389,29 +389,44 @@ func (s *PostService) attachImages(ctx context.Context, posts []model.Post) erro
 		imgs := imagesByPost[posts[i].ID]
 		isGallery := posts[i].Type == model.PostTypeGalleryAlbum
 		for j := range imgs {
-			if isGallery && s.publicURLs != nil {
-				if url := s.publicURLs.PublicURL(imgs[j].StorageKey); url != "" {
-					imgs[j].StorageURL = url
-					continue
-				}
-				// Public URL unavailable (R2_PUBLIC_URL not set) - fall through
-				// to presigning so the image still renders.
+			imgs[j].StorageURL = s.imageURL(ctx, imgs[j].StorageKey, isGallery)
+			// The smaller copies (gallery Phase 2) are only made for gallery
+			// photos. Rows from before the backfill have none, and the frontend
+			// falls back to StorageURL for them.
+			if imgs[j].DisplayKey != nil {
+				imgs[j].DisplayURL = s.imageURL(ctx, *imgs[j].DisplayKey, isGallery)
 			}
-			if s.presigner != nil {
-				url, err := s.presigner.PresignedURL(ctx, imgs[j].StorageKey, presignTTL)
-				if err != nil {
-					// One failed presign should not blank out the whole feed -
-					// leave storage_url empty so the frontend can fall back to a
-					// placeholder while still rendering the rest of the post.
-					log.Printf("presign %s: %v", imgs[j].StorageKey, err)
-					continue
-				}
-				imgs[j].StorageURL = url
+			if imgs[j].ThumbKey != nil {
+				imgs[j].ThumbURL = s.imageURL(ctx, *imgs[j].ThumbKey, isGallery)
 			}
 		}
 		posts[i].Images = imgs
 	}
 	return nil
+}
+
+// imageURL turns one stored key into the URL the frontend fetches. It exists so
+// the original and both copies follow the same rule: gallery files get their
+// permanent public URL (cacheable by the browser and Cloudflare), everything
+// else a short-lived presigned URL. Returns "" when neither can be made, so one
+// failed key never blanks out the rest of the feed.
+func (s *PostService) imageURL(ctx context.Context, key string, isGallery bool) string {
+	if isGallery && s.publicURLs != nil {
+		if url := s.publicURLs.PublicURL(key); url != "" {
+			return url
+		}
+		// Public URL unavailable (R2_PUBLIC_URL not set) - fall through to
+		// presigning so the image still renders.
+	}
+	if s.presigner == nil {
+		return ""
+	}
+	url, err := s.presigner.PresignedURL(ctx, key, presignTTL)
+	if err != nil {
+		log.Printf("presign %s: %v", key, err)
+		return ""
+	}
+	return url
 }
 
 // attachTags fills Post.Tags for gallery_album posts in-place. Non-gallery posts

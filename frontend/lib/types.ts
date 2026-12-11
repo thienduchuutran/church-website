@@ -41,15 +41,22 @@ export interface PostImage {
   id: string
   post_id: string
   storage_key: string
-  // Short-lived presigned S3 URL (≈1h). Always use this to render the image -
-  // never store it long-term, since it expires.
+  // The original file. Permanent and public for gallery albums, a short-lived
+  // presigned URL (about 1h) for every other post type, so never store it.
   storage_url: string
   display_order: number
-  // Pixel size of the image. The API does not send these yet (gallery plan,
-  // Phase 2). When present, the gallery viewer uses them and skips
-  // measuring the photo itself (lib/album-slides.ts).
+  // Gallery photos uploaded or backfilled after migration 000024 also have
+  // smaller copies (gallery plan, Phase 2). Older rows have none of these, and
+  // every reader falls back to storage_url.
+  //   display_url  2,048 px on the long side: viewer, Recent moments, post cards
+  //   thumb_url    640 px on the short side: album covers
+  //   width/height the DISPLAY COPY's size after rotation (lib/album-slides.ts)
+  //   placeholder  "#rrggbb" shown behind a tile while its thumbnail loads
+  display_url?: string | null
+  thumb_url?: string | null
   width?: number | null
   height?: number | null
+  placeholder?: string | null
 }
 
 export interface ReactionCount {

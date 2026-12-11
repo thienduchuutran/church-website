@@ -74,10 +74,26 @@ type PostImage struct {
 	PostID       string `json:"post_id"`
 	StorageKey   string `json:"storage_key"`
 	DisplayOrder int    `json:"display_order"`
-	// StorageURL is a short-lived presigned S3 URL the frontend uses to fetch the image.
-	// It is generated on each list/get request and is omitted when no presigner is configured
-	// (e.g. the backend started without S3 credentials, in which case images cannot render).
+	// StorageURL is the URL of the original file: permanent and public for gallery
+	// albums, a short-lived presigned URL for every other post type. It is built on
+	// each list/get request and is omitted when no URL could be made (e.g. the
+	// backend started without S3 credentials, in which case images cannot render).
 	StorageURL string `json:"storage_url,omitempty"`
+
+	// The copies below exist only for gallery photos uploaded (or backfilled) after
+	// migration 000024. They are nil on older rows, and readers fall back to the
+	// original. Width and Height describe the display copy after EXIF rotation,
+	// which is what the viewer draws (docs/scratchpad.md, gallery Phase 2).
+	Width       *int    `json:"width,omitempty"`
+	Height      *int    `json:"height,omitempty"`
+	DisplayKey  *string `json:"display_key,omitempty"`
+	ThumbKey    *string `json:"thumb_key,omitempty"`
+	Placeholder *string `json:"placeholder,omitempty"`
+
+	// DisplayURL and ThumbURL are response-only, built from the keys above on each
+	// read the same way StorageURL is. Empty when the row has no copies yet.
+	DisplayURL string `json:"display_url,omitempty"`
+	ThumbURL   string `json:"thumb_url,omitempty"`
 }
 
 type Reaction struct {

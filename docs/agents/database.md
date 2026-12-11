@@ -72,11 +72,31 @@ Images attached to any post.
 create table post_images (
   id            uuid primary key default gen_random_uuid(),
   post_id       uuid not null references posts(id) on delete cascade,
-  storage_key   text not null,       -- R2 object key, e.g. "images/posts/{post_id}/{unixnano}.jpg"
+  storage_key   text not null,       -- R2 object key of the ORIGINAL, e.g. "images/posts/{post_id}/{unixnano}.jpg"
   display_order int default 0,
-  created_at    timestamptz default now()
+  created_at    timestamptz default now(),
+  -- 000024: smaller copies made in the admin's browser (gallery Phase 2). All nullable:
+  -- rows from before the backfill have none, and readers fall back to the original.
+  width         int,                 -- DISPLAY COPY width after EXIF rotation
+  height        int,                 -- DISPLAY COPY height after EXIF rotation
+  display_key   text,                -- 2,048 px on the long side: viewer, Recent moments, post cards
+  thumb_key     text,                -- 640 px on the short side: album covers
+  placeholder   text                 -- "#rrggbb" painted behind a tile while it loads
 );
 ```
+> Order is `display_order`, then `created_at` as the tie-breaker.
+
+### `pending_uploads` (000024)
+One row per set of upload addresses handed to the browser (gallery Phase 2, direct upload to R2).
+```sql
+create table pending_uploads (
+  base_key   text primary key,         -- original key without extension; copy keys derive from it
+  post_id    uuid not null references posts(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+```
+> A successful confirm deletes its row. A row older than a day is an abandoned upload, and the
+> cleanup ticker deletes its files from R2. Not used until release 2 of the gallery plan.
 > `storage_key` is the R2 object key, not a full URL. The Go backend mints a fresh presigned URL on every read.
 > Bucket: `church-uploads-prod` on Cloudflare R2 (private, accessed via static R2 keys stored in Render env).
 

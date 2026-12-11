@@ -213,7 +213,12 @@ type PostImage struct {
     PostID       string `json:"post_id"`
     StorageKey   string `json:"storage_key"`             // canonical S3 object key
     DisplayOrder int    `json:"display_order"`
-    StorageURL   string `json:"storage_url,omitempty"`   // freshly presigned (~1h) on every list/get
+    StorageURL   string `json:"storage_url,omitempty"`   // the ORIGINAL: public for gallery, presigned (~1h) otherwise
+    // 000024, gallery Phase 2. Nil on rows from before the backfill.
+    Width, Height                     *int    // display copy's size after rotation
+    DisplayKey, ThumbKey, Placeholder *string
+    DisplayURL   string `json:"display_url,omitempty"`   // built from DisplayKey on each read
+    ThumbURL     string `json:"thumb_url,omitempty"`     // built from ThumbKey on each read
 }
 
 type Reaction struct {

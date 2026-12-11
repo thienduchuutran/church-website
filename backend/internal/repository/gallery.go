@@ -19,10 +19,12 @@ func NewGalleryRepository(pool *pgxpool.Pool) *GalleryRepository {
 // InsertPostImage adds an image record linked to a post.
 func (r *GalleryRepository) InsertPostImage(ctx context.Context, img *model.PostImage) error {
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO post_images (post_id, storage_key, display_order)
-		VALUES ($1, $2, $3)
+		`INSERT INTO post_images
+			(post_id, storage_key, display_order, width, height, display_key, thumb_key, placeholder)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id`,
 		img.PostID, img.StorageKey, img.DisplayOrder,
+		img.Width, img.Height, img.DisplayKey, img.ThumbKey, img.Placeholder,
 	).Scan(&img.ID)
 }
 
@@ -38,9 +40,10 @@ func (r *GalleryRepository) GetImagesByPostIDs(ctx context.Context, postIDs []st
 	}
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, post_id, storage_key, display_order
+		`SELECT id, post_id, storage_key, display_order,
+			width, height, display_key, thumb_key, placeholder
 		FROM post_images WHERE post_id = ANY($1)
-		ORDER BY post_id, display_order`,
+		ORDER BY post_id, display_order, created_at`,
 		postIDs,
 	)
 	if err != nil {
@@ -50,7 +53,10 @@ func (r *GalleryRepository) GetImagesByPostIDs(ctx context.Context, postIDs []st
 
 	for rows.Next() {
 		var img model.PostImage
-		if err := rows.Scan(&img.ID, &img.PostID, &img.StorageKey, &img.DisplayOrder); err != nil {
+		if err := rows.Scan(
+			&img.ID, &img.PostID, &img.StorageKey, &img.DisplayOrder,
+			&img.Width, &img.Height, &img.DisplayKey, &img.ThumbKey, &img.Placeholder,
+		); err != nil {
 			return nil, err
 		}
 		out[img.PostID] = append(out[img.PostID], img)

@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
         protocol: 'https',
         hostname: 'pub-*.r2.dev',
       },
+      // Gallery photos once R2_PUBLIC_URL moves to the custom domain (gallery
+      // plan, Layer 3). Keep pub-*.r2.dev above: post bodies saved before the
+      // switch still point there.
+      {
+        protocol: 'https',
+        hostname: 'photos.vgomne.org',
+      },
     ],
   },
 }

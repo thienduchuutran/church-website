@@ -3,6 +3,34 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-11 - Gallery speed, Phase 2 release 1: the database and API know about smaller copies
+
+**What.** Migration `000024` adds `width`, `height`, `display_key`, `thumb_key` and `placeholder` to
+`post_images` (all nullable) and a `pending_uploads` table for the direct-upload flow that comes in
+release 2. The API now sends `display_url`, `thumb_url`, `width`, `height` and `placeholder` for
+gallery photos that have copies, built from the keys on every read like `storage_url` is
+(`PostService.imageURL`). The website already reads them: covers use the thumbnail, the viewer uses
+the display copy at its stored size, Recent moments and post cards use the display copy, and each
+falls back to the original when the fields are missing.
+
+**Nothing visible changes yet.** No photo has copies until release 2 (new uploads) and release 3
+(the backfill of the 64 existing photos). Plan: `docs/scratchpad.md`, "Gallery speed, Phase 2".
+
+**Meaning of width/height changed.** They describe the **display copy** after rotation, not the
+original, so `lib/album-slides.ts` only trusts a stored size together with `display_url`. Four
+tests were updated to that meaning and three added (15 pass).
+
+**Known gaps (close each only when its fix ships).**
+- Covers, the viewer, Recent moments and post cards still load originals for every existing photo
+  (release 3, backfill).
+- New uploads still go through Render at 10 MB with no copies (release 2).
+- Rejected files are still skipped without a message, there is no way to remove one photo or add
+  photos to an album, and order follows upload finish order (release 2).
+- Deleting an album leaves its files in R2, and about 1.7 GB of the bucket is unused (releases 2, 4).
+- Originals keep any GPS location they were uploaded with (release 3 cleans existing ones).
+
+---
+
 ## 2026-12-11 - Gallery speed, Phase 1: an album opens when it is tapped
 
 **Why.** Tapping an album downloaded every photo in it before the viewer appeared. The viewer

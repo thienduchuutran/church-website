@@ -215,6 +215,8 @@ Facebook-style card rendered for every post.
 | `post` | `Post` | required | Full post object including images and reaction counts |
 | `showReactions` | `boolean` | `true` | Pass `false` in admin views to hide the reaction bar |
 
+**Image source:** the hero image loads `display_url` when it has one (gallery photos with copies), else `storage_url`, for the same 8,192 px reason as `RecentMoments`.
+
 **Anatomy** (top to bottom): lavender header strip (`bg-panel`) with the type badge + dates (`.t-meta`) → title (`.t-card text-primary`, magenta) → body (`.t-body text-muted`, Gentium Plus in mauve - a card body is never dark-on-white) → optional image(s) → optional external link button → `ReactionBar`. Badge labels, "Date TBD" and "Open link" are `Post` message keys; dates format in the active locale.  
 Event cards show the event date in mid magenta in the meta row; with no `event_date` they show "Date TBD". No emoji. Admins also see an `EventArchiveButton` in the header to move the event between the Upcoming and Past sections. The `<article>` carries `id="post-{id}"` so `EventRow` on the homepage can deep-link to it. A zero-height `ReadTracker` sentinel sits before the header strip and reports a `post_read` analytics event after two seconds on screen.  
 **Visual system (PRODUCT):** **`rounded-[14px]`** and **`border-border/60`**; elevation comes from the shared **`.card-lift`** class (see [Card elevation](#card-elevation) below) - never a hardcoded `shadow-*` utility. **Announcement** badge is solid magenta, **event** badge solid mid magenta, both white uppercase; every other type sits on `bg-panel` in ink. Card titles use the `.t-card` role.  
@@ -324,8 +326,9 @@ Grid of gallery album tiles. Tapping a tile opens `AlbumViewer` on top of the pa
   exists before its upload, and an upload can fail, so an empty one would be a blank tile that
   opens nothing. If none are left, the grid shows the `EmptyState`.
 - The cover is `images[0]` in a plain `<img>` with `loading="lazy"` and `decoding="async"`, so
-  covers further down the page wait until they are scrolled near. It is still the full original
-  file. Thumbnails are Phase 2 of `docs/gallery-speed-prompt.md`.
+  covers further down the page wait until they are scrolled near. It loads `thumb_url` (640 px on
+  the short side) when the photo has copies, else the original `storage_url`, and paints the
+  photo's `placeholder` colour behind itself while it loads (gallery Phase 2, migration 000024).
 - On a tap, `readCover()` reads that tile's `<img>` (its address and natural size, and only if
   it has finished loading) and hands it to the viewer, which shows it as the first slide at once.
 - As soon as there is an album to show, the grid calls `preloadPhotoSwipe()`, so the first tap
@@ -356,7 +359,7 @@ size from the first of these that applies:
 
 | Source | Used for | Notes |
 |---|---|---|
-| Stored `width` / `height` on the image | Any slide, once the API sends them | Phase 2. No measuring step at all |
+| Stored `width` / `height` together with `display_url` | Any slide whose photo has copies | Phase 2. The slide shows the display copy at that size, no measuring step. A stored size without `display_url` is ignored, because it describes the copy, not the original |
 | The tapped cover's natural size | The first slide | Only when the cover is the same file and has loaded. The cover is also the slide's `msrc`, the picture PhotoSwipe paints at once |
 | A stand-in box the size of the screen | Everything else | Replaced by the real size when that photo loads |
 
@@ -395,6 +398,8 @@ The homepage photo strip: the newest images across the given gallery albums (new
 |------|------|---------|-------------|
 | `albums` | `Post[]` | required | `gallery_album` posts with their `images` |
 | `max` | `number` | `8` | Maximum frames |
+
+**Image source:** each frame's `next/image` loads `display_url` when the photo has copies, else the original `storage_url`. The display copy is always under Vercel's 8,192 px source limit, which an original may not be.
 
 **Client component:** no
 

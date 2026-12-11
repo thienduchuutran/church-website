@@ -756,9 +756,18 @@ See `docs/agents/discord.md` for the full flow and the security rationale.
   "post_id": "uuid",
   "storage_key": "images/posts/<post-id>/1714000000000.jpg",
   "storage_url": "https://<account-id>.r2.cloudflarestorage.com/church-uploads-prod/images/posts/<post-id>/1714000000000.jpg?X-Amz-...",
-  "display_order": 0
+  "display_order": 0,
+  "width": 2048,
+  "height": 1536,
+  "display_key": "images/posts/<post-id>/1714000000000.display.jpg",
+  "thumb_key": "images/posts/<post-id>/1714000000000.thumb.jpg",
+  "placeholder": "#a0b1c2",
+  "display_url": "https://<public-host>/images/posts/<post-id>/1714000000000.display.jpg",
+  "thumb_url": "https://<public-host>/images/posts/<post-id>/1714000000000.thumb.jpg"
 }
 ```
+The copy fields (`width`, `height`, `display_key`, `thumb_key`, `placeholder`, `display_url`, `thumb_url`) exist only on gallery photos uploaded or backfilled after migration 000024, and are **omitted** otherwise. `width`/`height` are the **display copy's** size after rotation. Readers fall back to `storage_url` (the original) when they are missing. For gallery albums `storage_url`, `display_url` and `thumb_url` are permanent public URLs built from `R2_PUBLIC_URL`; for other post types they are presigned.
+
 `storage_key` is the canonical object key (same format whether the bytes live in AWS S3 or Cloudflare R2). `storage_url` is a freshly-presigned download URL (≈1 hour TTL) regenerated on every list/get response. Always render images from `storage_url`; never store it long-term - it expires. `storage_url` is omitted when the backend was started without object-storage credentials.
 
 ### ReactionCount
