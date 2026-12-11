@@ -1,3 +1,168 @@
+# PLAN 2026-12-11 - Gallery speed, Phase 2 (smaller copies at upload)
+
+**Status:** waiting for the owner's approval. Nothing below is built. The owner chose to skip the
+design council and go with his instinct: resize in the admin's browser, keep originals.
+
+**Goal.** Visitors never download an original photo again. Every gallery photo gets a 640 px
+thumbnail and a 2,048 px display copy, made in the admin's browser at upload, with its width and
+height stored. Uploads go straight to R2 with a real progress bar. Originals are kept, with GPS
+removed, behind a "Download original" button. The upload cap rises from 10 MB to 100 MB, last.
+
+**Scope.** Gallery albums only. Editor body images (`/api/v1/uploads/image`) and the hero video
+keep their current routes and their 10 MB limit.
+
+**Facts this plan rests on (checked in the code on 2026-12-11).**
+- `post_images` has `storage_key` and `display_order` only. `display_order` is `MAX + 1` when each
+  upload finishes, so order and the cover follow upload finish order.
+- `PostService.Delete` deletes the row and lets `post_images` cascade. Nothing is removed from R2.
+  There is no endpoint to remove one photo.
+- Gallery URLs are built at read time from `R2_PUBLIC_URL + key` (`attachImages`), so new keys need
+  no URL migration.
+- Keys never get reused (`images/posts/{post}/{unixnano}{ext}`), so long caching is safe.
+- Production: 6 albums, 64 photos, 137 MB. About 1.7 GB of the bucket belongs to no album.
+
+---
+
+### Phase 1 - Database
+
+| File | Change | Why |
+|---|---|---|
+| `backend/migrations/000024_post_image_copies.up.sql` | `alter table post_images add column if not exists`: `width int`, `height int`, `display_key text`, `thumb_key text`, `placeholder text`. All nullable. New table `pending_uploads (base_key text primary key, post_id uuid, created_at timestamptz default now())` | Nullable keeps the 64 existing rows valid until the backfill fills them. `width`/`height` describe the **display copy after rotation**, which is what the viewer draws. `pending_uploads` records every upload address handed out, so abandoned ones can be found and deleted (Phase 2, cleanup) |
+| `000024_post_image_copies.down.sql` | Drops the columns and the table | Required pair |
+
+`storage_key` stays the original's key. Reusing it means no data move, and every row that exists
+today already points at its original.
+
+**Placeholder: a dominant colour, not BlurHash.** It is a 7-character hex string taken from the
+thumbnail's average colour, painted as the tile's background while the photo loads. BlurHash
+looks nicer but needs an encoder at upload and a decoder library in every visitor's browser for a
+stand-in visible for a fraction of a second on a cached thumbnail. Easy to swap later, since the
+column is plain text.
+
+### Phase 2 - Backend
+
+Tests first for every handler (`gallery_test.go`, mock service), as AGENTS.md requires.
+
+| File | Change | Why |
+|---|---|---|
+| `internal/model/types.go` | `PostImage` gains `Width, Height *int`, `DisplayKey, ThumbKey, Placeholder *string`, and response-only `DisplayURL, ThumbURL` (`omitempty`). New request types `PresignImageRequest`, `ConfirmImageRequest`, `CopiesRequest` | The read path needs the copies' URLs. `storage_url` keeps meaning "the original", so nothing that reads it today breaks |
+| `internal/storage/s3.go` | `PresignPut(key, contentType, cacheControl, expiry)`, `Head(key)` (size + type), `List(prefix)`, `DeleteMany(keys)` | Direct upload, the confirm check, orphan listing and album cleanup. All four are plain S3 calls R2 supports |
+| `internal/repository/gallery.go` | `InsertPostImage` writes the new columns. `GetImagesByPostIDs` reads them. New: `SetImageCopies`, `DeleteImage`, `ImageKeysForPost`, `AllReferencedKeys`, `InsertPending` / `DeletePending` / `StalePending` | SQL only, as the layer rules say |
+| `internal/service/gallery.go` | `PresignImage`: checks type (jpeg, png, webp, gif), original size (cap from `GALLERY_MAX_BYTES`, default 10 MB), and declared pixel count (250 MP, the desktop ceiling) before issuing three PUT addresses (original, display, thumb), each valid 15 minutes. `ConfirmImage`: `Head` all three, checks each exists and matches the declared type and size, deletes all three and refuses on any mismatch, else inserts the row with the client's `display_order`. A row only exists when both copies exist | The browser is not trusted. A file that fails the check never becomes a row, so no oversized original is ever served on its own |
+| same | `RemoveImage(postID, imageID)` and album cleanup inside `PostService.Delete`: read all keys first, delete the row, then `DeleteMany` from R2 (best effort, logged) and `purgeCache(urls)` | Taking a photo down actually takes it down |
+| same | `purgeCache`: when `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` are set, calls Cloudflare's purge-by-URL API. Otherwise logs that the URLs need a manual purge | Only matters once photos.vgomne.org sits behind Cloudflare's cache (Layer 3). Until then there is no Cloudflare cache to purge |
+| same | Pending cleanup: a ticker every 6 hours deletes R2 objects for `pending_uploads` rows older than 24 hours, then the rows. `ConfirmImage` deletes its row on success | Uploads started and never confirmed (tab closed mid-batch) stop costing storage |
+| same | `SetImageCopies` for the backfill: presign display + thumb for an existing image, confirm, write `width`, `height`, `display_key`, `thumb_key`, `placeholder`. Optional replacement of the original when the browser found GPS in it: new key, row updated, old key deleted | Lets the backfill reuse the upload code and clean location data out of today's originals |
+| `internal/service/storage_audit.go` (new) | `FindOrphans`: lists `images/posts/` and `images/body/`, subtracts every key the database references (`post_images` three key columns, `hero_videos.storage_key`, and every R2 URL found inside `posts.body`, post translations, `pages` content and calendar notes), returns counts and sizes per folder. `DeleteOrphans(listID)` deletes exactly the list a previous `FindOrphans` returned | Decided from the database, never from the public site. Body images are only referenced inside HTML, so missing that scan would delete images in posts. Never touches `videos/` |
+| `internal/handler/gallery.go` | `POST /posts/{id}/images/presign`, `POST /posts/{id}/images/confirm`, `DELETE /posts/{id}/images/{image_id}`, `POST /posts/{id}/images/{image_id}/copies/presign`, `PUT /posts/{id}/images/{image_id}/copies` | Parse, validate, call the service, write JSON. Nothing else |
+| `internal/handler/storage_audit.go` (new) | `GET /admin/storage/orphans`, `POST /admin/storage/orphans/delete` | Dry run first, delete second, both admin-only |
+| `cmd/server/main.go` | All new routes inside `RequireAdmin`. Start the pending-cleanup ticker | Nothing new is public |
+
+Cache-Control on every gallery object: `public, max-age=604800` (one week). Not a year: a removed
+photo can sit in a visitor's browser cache for this long, and a week is the trade-off. Cloudflare's
+own copy is cleared by the purge above.
+
+### Phase 3 - Frontend form (the uploader)
+
+Tests first in `lib/__tests__/` for every pure helper.
+
+| File | Change | Why |
+|---|---|---|
+| `lib/image-header.ts` (new) | Reads width, height and EXIF orientation from the first 128 KB of a JPEG, PNG, WebP or GIF via `file.slice()`, without decoding | The pixel check has to happen **before** the photo is opened. A phone that runs out of memory reloads the tab, so a check after decoding can never show its message |
+| `lib/exif-gps.ts` (new) | Removes the GPS block (and the XMP block, which can repeat GPS) from a JPEG's bytes without re-encoding. Keeps orientation and date taken. PNG, WebP and GIF originals: drop their EXIF/XMP chunks (orientation lives in the pixels for those) | Originals are public. Dropping the whole EXIF block would turn portrait originals sideways |
+| `lib/image-copies.ts` (new) | `makeCopies(file)`: decodes with `createImageBitmap` honouring orientation, makes the 2,048 px long-side display copy and the 640 px short-side thumbnail as JPEG (quality about 0.82), and the dominant colour | Safari cannot encode WebP from a canvas and silently returns a far larger PNG, so JPEG everywhere |
+| `lib/upload-limits.ts` (new) | Pixel limit about 50 MP on phones and tablets (`pointer: coarse`), about 250 MP elsewhere. File cap read from one constant, 10 MB until the last release step | One place for every limit, shared by the checks and the messages |
+| `lib/posts.ts` | `presignImage`, `putWithProgress` (XMLHttpRequest, real upload progress), `confirmImage`, `removeImage`, `presignCopies`, `saveCopies`. Reads the login token fresh before each request | A long batch never runs on a stale token or an expired address, because each file asks for its addresses just before it starts |
+| `components/features/gallery/BulkUploader.tsx` | Every rejected file shows a message with its reason (too big, too many pixels, wrong type, could not read). `display_order` fixed by the admin's selection order before anything uploads. On phones, copies are made one photo at a time, uploads of finished copies still run in parallel. Previews use the thumbnail, never the original. Percent and Retry visible without hover on touch screens. Leave-page warning kept. Accepted types list unchanged (it is what makes iPhone Safari hand over JPEG instead of HEIC). A `.heic` file from a desktop browser gets "convert it to JPEG first" | Covers every uploader gap found in review |
+| `components/features/admin/EditPostForm.tsx` | For a gallery album: the photo list with a remove button per photo, and "Add photos", which opens `BulkUploader` on the existing album. This is also how an interrupted upload gets finished | Adding to an album and taking one photo down had no UI at all |
+
+The over-limit message on a phone says the photo is too large for a phone and can be uploaded from
+a computer (a 200 MP Samsung photo hits this).
+
+### Phase 4 - Display and export
+
+| File | Change | Why |
+|---|---|---|
+| `lib/types.ts` | `PostImage` gains `display_url`, `thumb_url`, `placeholder` | Mirrors the API |
+| `AlbumGrid.tsx` | Cover uses `thumb_url ?? storage_url`, with `placeholder` as its background colour | Covers stop downloading originals |
+| `AlbumViewer.tsx`, `lib/album-slides.ts` | Slides use `display_url` and the stored `width`/`height` (the stand-in path from Phase 1 stays for rows not yet backfilled). A "Download original" button in the viewer's toolbar opens `storage_url` | The viewer stops downloading originals |
+| `RecentMoments.tsx`, `PostCard.tsx` | `next/image` source becomes `display_url ?? storage_url` | The display copy is under 8,192 px, so Vercel can always resize it |
+| `app/[locale]/admin/gallery/...` | A "Make smaller copies for existing photos" button that runs `makeCopies` on every image without `display_key`, through the copies endpoints. Shows progress, safe to re-run. Meant for a computer | The 64 existing photos get copies with the same code new uploads use. No Go command and no temporary write key |
+| `app/[locale]/admin/...` | A storage page: "Find unused files" shows the dry-run counts per folder, "Delete these" only after that | The 1.7 GB of orphans, removed safely |
+| `messages/en.json`, `vi.json` | All new uploader, rejection, download and admin strings | Every visible string in both languages |
+| `next.config.ts` | Add `photos.vgomne.org` to `images.remotePatterns`, keep `pub-*.r2.dev` | Ready for Layer 3. Old post HTML still points at r2.dev |
+
+---
+
+**End-to-end flow (new upload).** Admin selects files -> each file's header is read (size, type,
+pixels checked, rejections listed with reasons) -> order fixed by selection -> per file: copies made
+in the browser (one at a time on a phone), GPS stripped from the original -> presign (server checks
+type, size, pixels again) -> three PUTs straight to R2 with progress -> confirm (server checks all
+three exist and match) -> row inserted -> public grid shows the thumbnail, the viewer the display
+copy, "Download original" the stripped original.
+
+**Security.**
+- Every new endpoint is inside `RequireAdmin`. Nothing public changes.
+- The server re-checks type, size and pixel count at presign and again with `Head` at confirm.
+  The browser's checks are for good messages, not for safety.
+- Upload addresses pin the key and Content-Type and expire after 15 minutes.
+- Bucket CORS (manual step below) only lets the site's own addresses upload.
+- Originals lose GPS before they become public. Existing originals get cleaned by the backfill.
+- Orphan deletion only deletes a list the admin saw first, and never `videos/`.
+
+**Manual steps for the owner (written up in `docs/agents/deployment.md` in the same commit).**
+1. Before release step 2, add this CORS policy to the `church-uploads-prod` bucket (R2 -> bucket ->
+   Settings -> CORS policy):
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://vgomne.org", "https://www.vgomne.org", "https://church-website-neon.vercel.app"],
+       "AllowedMethods": ["PUT", "GET"],
+       "AllowedHeaders": ["Content-Type", "Cache-Control"],
+       "ExposeHeaders": ["ETag"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+   For local testing, add `http://localhost:3000` and remove it afterward.
+2. Before the backfill, take a fresh database backup.
+3. Optional, after Layer 3: set `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` in Render so
+   removed photos are purged from Cloudflare automatically.
+
+**Release order.** Each step ships backend first, then frontend.
+1. Migration + read path (API sends the new fields, display falls back to originals while they
+   are null). Nothing visible changes.
+2. New upload path + remove photo + add photos + pending cleanup. CORS policy must be in place
+   first. The old `POST /posts/{id}/images` route stays, still at 10 MB.
+3. Backfill button. Owner takes a backup, runs it from a computer. Covers, viewer, Recent moments
+   and post cards switch to copies.
+4. Orphan page. Owner reviews the dry run, then deletes.
+5. Raise the cap: `GALLERY_MAX_BYTES` to 100 MB in Render and the uploader constant. Then retire
+   the old multipart gallery route once the new path has run in production.
+
+**Storage cost.** Today: 137 MB in albums plus about 1.7 GB of orphans, about 1.8 GB, inside the
+10 GB free tier. Copies add roughly 0.5 MB (display) + 0.06 MB (thumbnail) per photo, so about
+36 MB for the 64 existing photos. With 100 MB originals allowed, a realistic phone photo is
+3 to 10 MB, so 1,000 more photos at about 10 MB each is about 10 GB, roughly the free tier.
+Every further 10 GB costs 10 x $0.015 = $0.15 a month.
+
+**Leaving R2 later** means recreating the bucket CORS policy and the photos.vgomne.org domain at
+the new provider. Recorded in `DECISIONS.md`.
+
+**Docs in the same commits:** `docs/api.md`, `docs/agents/backend.md`, `docs/agents/database.md`,
+`docs/agents/frontend.md`, `docs/agents/deployment.md`, `docs/components.md`, `docs/progress.md`
+(known-gaps list, each gap closed only when its fix ships), `known-quirks.md`, `DECISIONS.md`.
+
+**Scope estimate.**
+| Phase | Time |
+|---|---|
+| 1. Database | 1 hour |
+| 2. Backend | 1.5 to 2 days |
+| 3. Uploader | 2 days (header parser, GPS strip, copies, uploader rework, album editing) |
+| 4. Display, backfill, orphans | 1 day |
+
+---
+
 ﻿## Scratchpad (deprecated for new features - use progress.md)
 
 We are consolidating design/progress tracking into `docs/progress.md`.
