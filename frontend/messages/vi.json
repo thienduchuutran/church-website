@@ -83,7 +83,12 @@
     "gallerySubtitle": "Những khoảnh khắc của Hội Thánh chúng ta",
     "galleryEmpty": "Chưa có hình ảnh.",
     "galleryEmptyHint": "Các album được đăng sẽ hiện ở đây, mới nhất trước.",
-    "photoCount": "{count} ảnh"
+    "photoCount": "{count} ảnh",
+    "viewerClose": "Đóng",
+    "viewerZoom": "Phóng to",
+    "viewerPrevious": "Ảnh trước",
+    "viewerNext": "Ảnh kế tiếp",
+    "viewerLoadError": "Không tải được ảnh này."
   },
   "Post": {
     "event": "Sự kiện",

@@ -1,10 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { track } from '@/lib/analytics'
 import { useLocale, useTranslations } from 'next-intl'
 import type { Post } from '@/lib/types'
-import AlbumViewer from './AlbumViewer'
+import { albumsWithPhotos, type TappedCover } from '@/lib/album-slides'
+import AlbumViewer, { preloadPhotoSwipe } from './AlbumViewer'
 import EmptyState from '@/components/ui/EmptyState'
 
 export interface AlbumGridProps {
@@ -12,15 +13,39 @@ export interface AlbumGridProps {
   isLoading?: boolean
 }
 
+interface OpenAlbum {
+  album: Post
+  cover: TappedCover | null
+}
+
 function formatDate(dateString: string, locale: string): string {
   const date = new Date(dateString)
   return date.toLocaleDateString(locale, { year: 'numeric', month: 'short' })
 }
 
+/** readCover reports the cover image inside a tapped tile, but only once the
+ *  browser has finished loading it. The viewer shows it as the first slide's
+ *  instant picture, and a half-loaded cover has no size to offer yet. */
+function readCover(tile: HTMLElement): TappedCover | null {
+  const image = tile.querySelector('img')
+  if (!image || !image.complete || image.naturalWidth === 0) return null
+  return { src: image.currentSrc || image.src, width: image.naturalWidth, height: image.naturalHeight }
+}
+
 export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
-  const [selectedAlbum, setSelectedAlbum] = useState<Post | null>(null)
+  const [open, setOpen] = useState<OpenAlbum | null>(null)
   const t = useTranslations('Pages')
   const locale = useLocale()
+
+  // An album with no photos would be a blank tile that opens nothing.
+  const visibleAlbums = albumsWithPhotos(albums)
+  const hasAlbums = visibleAlbums.length > 0
+
+  // Fetch the viewer's code as soon as there is an album to open, so the
+  // first tap does not wait for it.
+  useEffect(() => {
+    if (hasAlbums) preloadPhotoSwipe()
+  }, [hasAlbums])
 
   if (isLoading) {
     return (
@@ -32,7 +57,7 @@ export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
     )
   }
 
-  if (albums.length === 0) {
+  if (!hasAlbums) {
     return <EmptyState title={t('galleryEmpty')} hint={t('galleryEmptyHint')} />
   }
 
@@ -40,7 +65,7 @@ export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
     <>
       {/* Album grid */}
       <div className="stagger-children grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
-        {albums.map(album => {
+        {visibleAlbums.map(album => {
           const coverImage = album.images?.[0]
           const photoCount = album.images?.length || 0
 
@@ -48,14 +73,21 @@ export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
             <button
               key={album.id}
               type="button"
-              onClick={() => { setSelectedAlbum(album); track('gallery_album_open', { album_id: album.id }) }}
+              onClick={event => {
+                setOpen({ album, cover: readCover(event.currentTarget) })
+                track('gallery_album_open', { album_id: album.id })
+              }}
               className="card-lift group relative aspect-square overflow-hidden rounded-lg bg-panel focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
             >
-              {/* Cover image */}
+              {/* Cover image. lazy: covers below the fold wait until they are
+                  scrolled near, so they do not compete with an album being
+                  opened. async: decoding a large cover does not block a tap. */}
               {coverImage?.storage_url && (
                 <img
                   src={coverImage.storage_url}
                   alt={album.title}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover transition-transform group-hover:scale-110"
                 />
               )}
@@ -85,10 +117,8 @@ export default function AlbumGrid({ albums, isLoading }: AlbumGridProps) {
         })}
       </div>
 
-      {/* Album viewer modal */}
-      {selectedAlbum && (
-        <AlbumViewer album={selectedAlbum} onClose={() => setSelectedAlbum(null)} />
-      )}
+      {/* Album viewer */}
+      {open && <AlbumViewer album={open.album} cover={open.cover} onClose={() => setOpen(null)} />}
     </>
   )
 }

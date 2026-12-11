@@ -83,7 +83,12 @@
     "gallerySubtitle": "Moments from our church community",
     "galleryEmpty": "No photos here yet.",
     "galleryEmptyHint": "Albums an admin publishes show up here, newest first.",
-    "photoCount": "{count, plural, one {# photo} other {# photos}}"
+    "photoCount": "{count, plural, one {# photo} other {# photos}}",
+    "viewerClose": "Close",
+    "viewerZoom": "Zoom",
+    "viewerPrevious": "Previous photo",
+    "viewerNext": "Next photo",
+    "viewerLoadError": "This photo could not be loaded."
   },
   "Post": {
     "event": "Event",

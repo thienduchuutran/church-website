@@ -69,6 +69,7 @@ frontend/
 │       │   └── PageBlocks.tsx          ← Block registry renderer for prose pages; skips unknown block types
 │       ├── gallery/
 │       │   ├── AlbumGrid.tsx           ← Grid of albums
+│       │   ├── AlbumViewer.tsx         ← Full-screen PhotoSwipe viewer for one album. Opens on tap; never preloads the album (see known-quirks)
 │       │   └── RecentMoments.tsx       ← Homepage photo strip: arch-topped frames of the newest album images, snap-scroll, links to /gallery
 │       ├── admin/
 │           ├── AdminControls.tsx        ← Per-post pencil/trash buttons
@@ -112,6 +113,7 @@ frontend/
 │       ├── menus/                       ← SlashMenu, EmojiMenu (full only)
 │       └── toolbar/                     ← PersistentToolbar (variant-aware), BubbleToolbar (full only)
 ├── lib/
+│   ├── album-slides.ts                 ← Gallery viewer slide sizes without downloading photos: stored size, tapped cover, or a screen-sized stand-in swapped on load. Also albumsWithPhotos. Pure, `npm run test:album-slides`
 │   ├── api.ts                          ← Generic fetch wrappers (apiGet/Post/Patch/Delete)
 │   ├── analytics.ts                    ← Cookie-free tracker: Tracker class (queue, batch, retry+persist, session id, returning flag, visible-time) + browser shell (getTracker/track/flushNow). `npm run test:analytics`
 │   ├── analytics-api.ts                ← Typed wrappers for GET /admin/analytics/* + DateRange presets

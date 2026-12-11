@@ -360,6 +360,16 @@ body {
   outline-offset: 2px;
 }
 
+/* ─── Gallery viewer (PhotoSwipe) ───
+   Until a photo has loaded, its slide is a stand-in box the size of the
+   screen (lib/album-slides.ts), and PhotoSwipe sizes the <img> to that box.
+   `contain` keeps the photo its own shape inside the box while it loads,
+   where the default would stretch it to fill the screen. Once the real size
+   is known the box and the photo are the same shape and this does nothing. */
+.pswp__img {
+  object-fit: contain;
+}
+
 /* ─── Card surfaces ───
    Two classes, one shadow vocabulary:
 

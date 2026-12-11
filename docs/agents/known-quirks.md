@@ -15,6 +15,53 @@ This file is auto-maintained. When a non-obvious bug is solved, document it here
 
 -->
 
+## Tapping a gallery album downloaded every photo in it before the viewer opened
+**Date solved:** 2026-12-11 (found 2026-12-05)
+**Symptom:** On a phone, tapping an album cover on `/gallery` seemed to do nothing, sometimes for
+minutes, and then the viewer opened. The wait grew with the size of the album. Measured on a
+64-photo, 140 MB test album at a 390 x 844 viewport on simulated 4G (9 Mbps down): 126.5 s from
+the tap to the first photo, with 63 photos (140 MB) downloaded first.
+**Root cause:** PhotoSwipe needs a width and a height for every slide before it shows it.
+`post_images` stores neither, so `AlbumViewer` loaded every photo in the album (a `Promise.all`
+over `new Image()` probes) only to read `naturalWidth` and `naturalHeight`, and created PhotoSwipe
+after the last one finished. PhotoSwipe by itself loads one photo behind and two ahead of the
+current one (`preload: [1, 2]`), so the probe threw the library's own lazy loading away. The
+grid made it worse: every cover is the full original and had no `loading="lazy"`.
+**Fix:** `lib/album-slides.ts` gives each slide a size without loading anything: a stored size
+when the API sends one (Phase 2 of `docs/gallery-speed-prompt.md`), the tapped cover's own size
+for the first slide (it is the same file and already in the browser), and otherwise a stand-in
+box the size of the screen. `AlbumViewer` opens PhotoSwipe on the tap and replaces a stand-in
+with the real size when that photo loads. Covers are `loading="lazy"` + `decoding="async"`,
+PhotoSwipe's code is fetched when the grid appears, its CSS comes from the installed package
+and not a CDN, its labels are translated, and albums with no photos are hidden. Same test
+afterwards: 0.47 s from tap to first photo, 3 photo downloads at open.
+**Files affected:** `frontend/lib/album-slides.ts` (+ test), `AlbumViewer.tsx`, `AlbumGrid.tsx`,
+`app/globals.css`, `messages/*.json`, `lib/types.ts`
+
+**Rules.**
+- **Never load a photo just to learn its size.** Slide sizes come from `lib/album-slides.ts`.
+- **Two hooks, and both are needed.** `loadComplete` only fires for a photo that already has a
+  slide when it finishes. The photos PhotoSwipe preloads ahead have no slide yet, so the viewer
+  also reads the size in `slideInit`. Drop either one and some slides keep the stand-in size.
+- **Do not apply the size with `refreshSlideContent()`.** It throws the slide away and loads the
+  photo again. `layOutAgain()` in `AlbumViewer.tsx` repeats the steps of PhotoSwipe's own
+  `Slide.resize()` on the slide that is already on screen.
+- **The stand-in is the size of the screen, and `.pswp__img { object-fit: contain }` stays in
+  `globals.css`.** Together they put a loading photo exactly where it will end up. Change either
+  and photos stretch to fill the screen, or jump when their size arrives.
+- **Stand-in slides get no PhotoSwipe placeholder** (the `useContentPlaceholder` filter). A grey
+  box the size of the screen would show as bars around the photo.
+- **PhotoSwipe's own labels are English.** Pass `closeTitle`, `zoomTitle`, `arrowPrevTitle`,
+  `arrowNextTitle` and `errorMsg` from the `Pages` message namespace. The counter ("3 / 64") is
+  numbers only and needs no translation.
+- **A Vercel branch preview shows an empty gallery** until its address is added to
+  `FRONTEND_ORIGIN` on Render. The gallery page fetches from the browser, and the backend's CORS
+  middleware allows only the exact origins listed. The homepage is fetched on the server, so it
+  looks fine and hides the problem.
+
+What this did not fix is listed in `docs/progress.md` (2026-12-11): the viewer and the covers
+still load original files until Phase 2 adds smaller copies.
+
 ## Admin posts land in Discord under their @handle instead of the name everyone knows
 **Date solved:** 2026-10-21
 **Symptom:** A newly linked admin ("Nghi" in the server) tested a post and it appeared in Discord

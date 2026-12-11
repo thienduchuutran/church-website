@@ -8,6 +8,42 @@ Plans still stage here while they await approval; once shipped, the write-up mov
 
 ---
 
+# BUILT 2026-12-11 - Gallery speed, Phase 1 (viewer and grid)
+
+**Status:** built from `docs/gallery-speed-prompt.md`, the owner's own plan for this phase, on
+the branch `gallery-speed-phase-1`. Write-up and measurements in `docs/progress.md` 2026-12-11.
+Phase 2 (smaller copies at upload) is not started. Its plan stages here for approval first.
+
+**Goal.** An album opens when it is tapped. No database, API or upload change.
+
+Phases 1 and 2 of the usual order (database, backend) have nothing in them.
+
+### Phase 3 - Frontend logic
+
+| File | Change | Why |
+|---|---|---|
+| `frontend/lib/__tests__/album-slides.test.ts` | New. 12 tests, written first | The sizing rules are the part that is easy to get wrong and cheap to test without a browser |
+| `frontend/lib/album-slides.ts` | New. `buildAlbumSlides`, `adoptLoadedSize`, `refitPlaceholders`, `placeholderSize`, `albumsWithPhotos` | One place decides a slide's size: stored size, tapped cover, or a screen-sized stand-in. Phase 2 only has to send `width` / `height` and the stand-in path stops being used |
+| `frontend/lib/types.ts` | `PostImage` gains optional `width`, `height` | Lets the viewer use stored sizes the day the API sends them, with no viewer change |
+| `frontend/package.json` | `test:album-slides` script | Same Node built-in runner as the other `lib` tests |
+
+### Phase 4 - Display
+
+| File | Change | Why |
+|---|---|---|
+| `frontend/components/features/gallery/AlbumViewer.tsx` | Removes the load-everything probe. Opens PhotoSwipe on tap, swaps stand-in sizes on `loadComplete` / `slideInit`, follows `viewportSize`, imports `photoswipe/style.css`, passes translated labels | This is the fix: PhotoSwipe's own lazy loading is allowed to work |
+| `frontend/components/features/gallery/AlbumGrid.tsx` | Lazy, async covers. Hides empty albums. Hands the tapped cover to the viewer. Preloads the viewer's code | Covers stop competing with the album being opened, and the first slide is instant |
+| `frontend/app/globals.css` | `.pswp__img { object-fit: contain }` | A photo loading inside a stand-in keeps its shape |
+| `frontend/messages/en.json`, `vi.json` | `viewerClose`, `viewerZoom`, `viewerPrevious`, `viewerNext`, `viewerLoadError` | PhotoSwipe's built-in labels are English only |
+
+**Flow.** Grid loads (covers lazy, viewer code fetched) -> tap -> cover read from the tile ->
+slides built with no download -> PhotoSwipe opens, paints the cover, loads the current photo
+plus one behind and two ahead -> each photo that loads replaces its stand-in size in place.
+
+**Security.** None. No endpoint, auth gate or stored data changed.
+
+---
+
 # BUILT 2026-12-05 - Calendar: start time, and "1st and 3rd Sunday" repeats
 
 **Status:** approved and built as planned, with the owner accepting both defaults (no time on grid

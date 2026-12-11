@@ -45,6 +45,11 @@ export interface PostImage {
   // never store it long-term, since it expires.
   storage_url: string
   display_order: number
+  // Pixel size of the image. The API does not send these yet (gallery plan,
+  // Phase 2). When present, the gallery viewer uses them and skips
+  // measuring the photo itself (lib/album-slides.ts).
+  width?: number | null
+  height?: number | null
 }
 
 export interface ReactionCount {

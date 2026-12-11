@@ -309,16 +309,81 @@ click emoji → apiPostAnon /api/v1/reactions  (upsert)
 ### Gallery (`components/features/gallery/`)
 
 #### `AlbumGrid`
-Grid of gallery album cards, each linking to the album detail.
+Grid of gallery album tiles. Tapping a tile opens `AlbumViewer` on top of the page.
 
 **Props**
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `albums` | `Post[]` | required | Posts of type `gallery_album` |
+| `isLoading` | `boolean` | `false` | Shows eight pulsing squares in place of the tiles |
 
-**Client component:** no
+**Client component:** yes (which album is open, tap handler)
+
+**Data flow**
+- Albums with no photos are left out (`albumsWithPhotos` in `lib/album-slides.ts`). An album
+  exists before its upload, and an upload can fail, so an empty one would be a blank tile that
+  opens nothing. If none are left, the grid shows the `EmptyState`.
+- The cover is `images[0]` in a plain `<img>` with `loading="lazy"` and `decoding="async"`, so
+  covers further down the page wait until they are scrolled near. It is still the full original
+  file. Thumbnails are Phase 2 of `docs/gallery-speed-prompt.md`.
+- On a tap, `readCover()` reads that tile's `<img>` (its address and natural size, and only if
+  it has finished loading) and hands it to the viewer, which shows it as the first slide at once.
+- As soon as there is an album to show, the grid calls `preloadPhotoSwipe()`, so the first tap
+  does not wait for the viewer's code to download.
 
 **Visual system:** each tile is a **`.card-lift`** (see [Card elevation](#card-elevation)), so it rests on a shadow and rises on hover like every other card. The tile itself no longer scales - scaling a photo resamples it soft - but the **inner `<img>` still runs `group-hover:scale-110`**, which gives the zoom-inside-a-frame effect without blurring the tile edge. Keep the transform on the image, not the button: both setting `transform` would collide, and the un-layered `.card-lift` rule would win.
+
+---
+
+#### `AlbumViewer`
+The full-screen photo viewer for one album, built on PhotoSwipe 5. It renders nothing of its
+own. PhotoSwipe attaches its element to `<body>`, which also keeps it clear of the
+`PageTransition` transform that traps `position: fixed` children.
+
+**Props**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `album` | `Post` | required | The album to show. Its `images` become the slides, in order |
+| `cover` | `TappedCover \| null` | `null` | The cover the visitor tapped: `{ src, width, height }`, read from the grid's `<img>` |
+| `onClose` | `() => void` | required | Called when the visitor closes the viewer |
+
+**Client component:** yes (PhotoSwipe is browser-only and is imported on demand)
+
+**It opens on the tap and loads only what is near.** PhotoSwipe needs a width and height for
+every slide before it shows it, and the database does not store them yet. The viewer never
+downloads a photo to find out. `buildAlbumSlides()` in `lib/album-slides.ts` gives each slide a
+size from the first of these that applies:
+
+| Source | Used for | Notes |
+|---|---|---|
+| Stored `width` / `height` on the image | Any slide, once the API sends them | Phase 2. No measuring step at all |
+| The tapped cover's natural size | The first slide | Only when the cover is the same file and has loaded. The cover is also the slide's `msrc`, the picture PhotoSwipe paints at once |
+| A stand-in box the size of the screen | Everything else | Replaced by the real size when that photo loads |
+
+PhotoSwipe then loads the current photo, one behind and two ahead (`preload: [1, 2]`).
+
+**Replacing a stand-in.** Three PhotoSwipe events do it:
+- `loadComplete` - a photo finished while its slide existed. `takeLoadedSize()` copies the real
+  size onto the slide and `layOutAgain()` re-fits it in place.
+- `slideInit` - a slide was just built for a photo PhotoSwipe had already preloaded. No
+  `loadComplete` fires for those, so the size is picked up here, before the first layout.
+- `viewportSize` - the screen changed shape (a phone turned sideways). Slides that are still
+  stand-ins take the new screen size.
+
+While a photo loads inside a stand-in, `.pswp__img { object-fit: contain }` (in `globals.css`)
+keeps it its own shape. A screen-sized box that is fitted to the screen is drawn at the screen's
+size, so the photo appears where it will stay and does not jump when the real size arrives.
+
+**Labels.** PhotoSwipe's close, zoom, previous, next and load-error texts are English unless
+passed in. They come from `viewerClose`, `viewerZoom`, `viewerPrevious`, `viewerNext` and
+`viewerLoadError` in the `Pages` namespace.
+
+**Styles.** `import 'photoswipe/style.css'` from the installed package. It used to be a
+`<link>` to a CDN added at open time.
+
+**Tests.** The sizing rules are pure functions: `npm run test:album-slides`. The history and
+the rules that are easy to break are in `docs/agents/known-quirks.md` ("Tapping a gallery album
+downloaded every photo in it before the viewer opened").
 
 ---
 

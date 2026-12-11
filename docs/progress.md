@@ -3,6 +3,63 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-11 - Gallery speed, Phase 1: an album opens when it is tapped
+
+**Why.** Tapping an album downloaded every photo in it before the viewer appeared. The viewer
+needs each photo's width and height, the database does not store them, and the old code got
+them by loading the whole album. The plan is `docs/gallery-speed-prompt.md`. This is its
+first phase: frontend only, no database or API change, upload cap unchanged at 10 MB.
+
+**What shipped.**
+- `lib/album-slides.ts` (new, with tests): gives every slide a size without loading it. A
+  stored size if the API sends one, the tapped cover's size for the first slide, otherwise a
+  stand-in box the size of the screen that is replaced when the photo loads.
+- `AlbumViewer`: opens PhotoSwipe on the tap, shows the tapped cover at once, and lets
+  PhotoSwipe load only the current photo, one behind and two ahead. PhotoSwipe's stylesheet is
+  imported from the installed package (it was a CDN link added at open time), and its labels
+  come from `messages/*.json` in English and Vietnamese.
+- `AlbumGrid`: covers are `loading="lazy"` and `decoding="async"`, albums with no photos are
+  hidden, and the viewer's code is fetched as soon as the grid is on screen.
+
+**Measured.** A local 64-photo, 140 MB album (the real photos from the R2 backup), a production
+build, a 390 x 844 phone viewport, simulated 4G (9 Mbps down, 1.5 Mbps up, 60 ms delay), three
+runs each, tap made after the grid had finished loading.
+
+| | Before | After |
+|---|---|---|
+| Tap to first visible photo | 126.5 s | 0.47 s |
+| Photos downloaded at open | 63 (140 MB) | 3 |
+
+The 0.47 s includes PhotoSwipe's own 0.33 s fade-in. Also checked in the browser: a photo
+still loading is drawn in its own shape and does not move when it finishes, fast swiping,
+looping backwards past the first photo, turning the phone sideways mid-load, closing and
+opening a second album, and the Vietnamese labels.
+
+**Still broken after Phase 1 alone.** These close only when their fix ships (Phase 2).
+- The viewer and the covers still load original files. Each swipe downloads a full photo
+  (2-4 MB today), and every cover on screen is a full original.
+- A photo over 8,192 px on a side would still break Recent moments and post cards, which go
+  through `next/image`. None exists today: the largest of the 64 live photos is 6,000 x 4,000, and most are
+  4,032 x 3,024.
+- Sizes are still not stored, so a photo's shape is only known once it starts loading, and a
+  slide is black until then.
+- Uploading is unchanged: files that are too big or the wrong type are skipped without a
+  message, there is no real progress, the file travels browser -> Render -> R2, photo order
+  follows which upload finishes first, and there is no way to add or remove a photo.
+- Deleting an album leaves its files in R2, and uploaded files carry no `Cache-Control`.
+
+**Choices made while building.**
+- The real size is applied to the slide that is already on screen (the steps of PhotoSwipe's
+  own `Slide.resize()`), not with `refreshSlideContent()`, which rebuilds the slide and loads
+  the photo a second time.
+- The stand-in box is the size of the screen. With `object-fit: contain` that draws a loading
+  photo exactly where it will end up, so nothing stretches or jumps.
+- The counter ("3 / 64") is numbers only, so it was left as it is.
+
+**For the branch preview.** The gallery page fetches from the browser, and the backend only
+answers the origins listed in `FRONTEND_ORIGIN` on Render. Until the preview address is added
+there, the preview shows an empty gallery.
+
 ## 2026-12-07 - Gallery photo cap stays at 10 MB for now (100 MB planned)
 
 **Why.** A 100 MB cap was built and tested on 2026-12-05 (full-resolution 200 MP phone JPEGs
