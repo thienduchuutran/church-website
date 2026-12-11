@@ -3,6 +3,46 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-07 - Gallery photo cap stays at 10 MB for now (100 MB planned)
+
+**Why.** A 100 MB cap was built and tested on 2026-12-05 (full-resolution 200 MP phone JPEGs
+run 50-85 MB, and the uploader drops anything over the cap without a message). It was taken
+back out before it was ever committed. The public gallery still sends visitors the original
+file, so a bigger cap would have put files this large in front of phones.
+
+**Decision (owner, 2026-12-07).** 10 MB for now. The cap goes to 100 MB as the last step of
+`docs/gallery-speed-prompt.md`, after browser-made display copies, direct-to-R2 upload and
+the backfill of existing photos are live. The 100 MB check then belongs in the new upload path
+(the admin endpoint that hands out upload addresses, and `BulkUploader.tsx`). It does not belong
+in the multipart route through Render, because large files will no longer pass through Render.
+
+**What a large original would break while the gallery is unchanged.**
+- A 200 MP photo needs ~800 MB once a browser decodes it, so phone browsers may crash the tab
+  or refuse to show it.
+- Vercel's image optimizer rejects sources over 8192 px per side, so the photo shows as a broken
+  image wherever `next/image` is used (`RecentMoments`, `PostCard`).
+- R2's free 10 GB fills after a couple of albums of 200 MP photos (then ~$0.015/GB-month).
+
+**Gaps that exist today, at 10 MB.**
+- `AlbumViewer.tsx` downloads every original in the album to read its width and height before
+  PhotoSwipe opens.
+- The album grid's cover `<img>` loads the original file from R2.
+- Uploads go browser -> Render -> R2, and the uploader's progress overlay never moves past 0%.
+- `BulkUploader.tsx` skips a file that is too big or the wrong type without telling the admin.
+
+**Unchanged.** The post-body editor upload (`/uploads/image`) is 10 MB on purpose. Those images
+are attached to the Discord post, and `discord/attachments.go` caps each attachment at 10 MB
+(Discord's limit for a server with no boosts).
+
+**Measured on production, 2026-12-07.** The public album list returns 6 albums holding 64
+photos, about 137 MB in total (two of the albums have no photos). Five folders under
+`images/posts/` in R2, 2,729 files and about 1.7 GB, belong to no album in that list. The
+largest holds 2,629 PNG files uploaded within two minutes on 2026-05-17. Whether they are
+leftovers has to be decided from the database, not from the public list.
+
+**Alternatives considered.** Linking out to Google Photos albums (simplest), or a public Drive
+folder (Google Photos can no longer be read by apps since 2025-03-31).
+
 ## 2026-12-05 - Calendar events get a start time; monthly repeats can name several weeks
 
 **Why.** Groundwork for importing external calendars (Google `.ics`, PDFs, images). Talking
