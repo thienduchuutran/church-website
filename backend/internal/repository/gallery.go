@@ -36,6 +36,12 @@ func (r *GalleryRepository) InsertPostImage(ctx context.Context, img *model.Post
 // (one post called with a length-1 slice), so we do not keep a separate
 // single-post variant - that path was removed when this function landed.
 // Returns an empty map (not nil) when no ids are supplied so callers can skip a nil-check.
+//
+// The tie-breaker is id, NOT created_at. Production's post_images table dates
+// from the Supabase era (000001 was baselined there, never run), and ordering
+// by created_at made this whole query fail there: every post lost its images
+// on 2026-12-12 until this was changed. Only read columns that this code or a
+// migration with `if not exists` is known to have on production. See known-quirks.
 func (r *GalleryRepository) GetImagesByPostIDs(ctx context.Context, postIDs []string) (map[string][]model.PostImage, error) {
 	out := make(map[string][]model.PostImage)
 	if len(postIDs) == 0 {
@@ -46,7 +52,7 @@ func (r *GalleryRepository) GetImagesByPostIDs(ctx context.Context, postIDs []st
 		`SELECT id, post_id, storage_key, display_order,
 			width, height, display_key, thumb_key, placeholder
 		FROM post_images WHERE post_id = ANY($1)
-		ORDER BY post_id, display_order, created_at`,
+		ORDER BY post_id, display_order, id`,
 		postIDs,
 	)
 	if err != nil {
