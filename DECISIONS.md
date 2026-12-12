@@ -6,6 +6,31 @@ fork, written by the chairman. Entry format is defined in
 
 ---
 
+## 2026-12-11 - Gallery photos: where copies are made, and what is kept
+
+**Status:** decided by the owner without a council (he chose to skip it, 2026-12-11). Plan:
+`docs/scratchpad.md`, "Gallery speed, Phase 2".
+
+**Chosen.** Copies are made in the admin's browser at upload: a 2,048 px display copy and a 640 px
+thumbnail, both JPEG, plus the display copy's size and a placeholder colour stored on
+`post_images` (migration 000024). Originals are kept, with GPS removed, for "Download original".
+Uploads go straight to R2 with presigned PUTs, checked by a HEAD at confirm. Gallery objects are
+cached for one week (`public, max-age=604800`).
+
+**Rejected.** Resizing in the Go backend: a Render free/starter instance has 512 MB and Go's decoder
+holds the whole image (a 200 MP photo is about 800 MB). Cloudflare Image Transformations: stops at
+100 MP and 12,000 px a side, and adds a paid, per-provider dependency. BlurHash placeholders: an
+encoder at upload and a decoder in every visitor's browser for a stand-in seen for a fraction of a
+second. A one-year cache: a removed photo would live on in visitors' browsers for a year.
+
+**What would reverse it.** Admins uploading mostly from phones with photos above about 50 MP, which
+the browser refuses there. Then resizing would move to a worker with enough memory.
+
+**Leaving R2** means recreating the bucket CORS policy and the photos.vgomne.org domain at the new
+provider.
+
+---
+
 ## 2026-09-14 - How recurring calendar events are stored, read, and edited
 
 **Status:** concluded 2026-09-14. Three proposers, two verifiers, chairman

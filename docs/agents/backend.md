@@ -140,7 +140,10 @@ It is field-level, not all-or-nothing. On an event whose `address_public` is fal
 | PATCH | `/api/v1/posts/:id/archive` | Move an event to/from the Past section. Body `{ "archived": bool }`; sets/clears `archived_at`. No Discord side effect. |
 | DELETE | `/api/v1/posts/:id` | Delete a post |
 | PUT | `/api/v1/pages/:slug` | Upsert sections for a static page |
-| POST | `/api/v1/posts/:id/images` | Upload an image to Cloudflare R2 and attach it to a post. Returns `{ key }`. |
+| POST | `/api/v1/posts/:id/images` | Upload an image to Cloudflare R2 and attach it to a post. Returns `{ key }`. Old gallery path, 10 MB, retired after the direct path is proven. |
+| POST | `/api/v1/posts/:id/images/presign` | Gallery direct upload: three presigned PUT addresses (original, display, thumb). Checks type, size, pixels. Records `pending_uploads`. |
+| POST | `/api/v1/posts/:id/images/confirm` | HEAD-checks the three objects in R2, then saves the photo with its copies. 422 deletes all three on any mismatch. |
+| DELETE | `/api/v1/posts/:id/images/:image_id` | Remove one photo: row, R2 files, Cloudflare cache. |
 | POST | `/api/v1/uploads/image` | Upload an inline **body** image; returns `{ url }` (permanent public URL) to embed as `<img>`. Not tied to a post, not in `post_images`. Requires `R2_PUBLIC_URL`. |
 | POST | `/api/v1/tags` | Create a new tag (label) for gallery albums |
 | POST | `/api/v1/posts/:id/tags` | Replace all tags on a gallery album |

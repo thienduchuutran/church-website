@@ -73,6 +73,9 @@ DISCORD_PROXY_BASE            https://discord-webhook-proxy.<subdomain>.workers.
 DISCORD_PROXY_SECRET          <shared key, matches the Worker's PROXY_KEY>   [Secret]
 ANALYTICS_SALT_SECRET         <random 32+ bytes>                              [Secret]  salts the daily visitor hash (migration 000019)
 ANALYTICS_TIMEZONE            America/New_York                                 (default; a "day" in analytics ends at local midnight)
+GALLERY_MAX_BYTES             10485760                                         (per-photo upload cap; unset = 10 MB; raised to 104857600 = 100 MB as the gallery plan's last step)
+CLOUDFLARE_ZONE_ID            <vgomne.org zone id>                             (optional; with the token below, removed photos are purged from Cloudflare's cache)
+CLOUDFLARE_PURGE_TOKEN        <API token with only "Zone - Cache Purge">       [Secret] (optional)
 ANALYTICS_ROLLUP_INTERVAL     600                                              (default; seconds between rollup ticks)
 ANALYTICS_EXCLUDE_EMAILS      thienductranhuu2784@gmail.com                    comma list of admin emails whose traffic is dropped from analytics (owner self-exclusion; compared against the verified token, never stored)
 ```
@@ -220,3 +223,31 @@ The canonical URL is `vgomne.org` (added 2026-09); `church-website-neon.vercel.a
 | cron-job.org (keep-warm) | Free | $0 |
 | GitHub (repo + Actions) | Free | $0 |
 | **Total** | | **$0/month** |
+
+
+---
+
+## R2 bucket CORS policy (gallery direct upload)
+
+Since gallery Phase 2 release 2 the admin's browser uploads photos **straight to R2** with
+presigned PUT URLs. A browser only does that when the bucket's CORS policy allows the site's
+origin and every header the upload sends, or it blocks the upload before it starts. Set it once
+in Cloudflare: **R2 -> `church-uploads-prod` -> Settings -> CORS policy -> Edit**, and paste:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://vgomne.org", "https://www.vgomne.org", "https://church-website-neon.vercel.app"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["Content-Type", "Cache-Control"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+- `Cache-Control` must be listed: it is part of every upload's signature (one week,
+  `public, max-age=604800`), so the browser sends it.
+- `GET` lets the admin backfill read existing photos in the browser (release 3).
+- To test uploads locally, add `http://localhost:3000` to `AllowedOrigins`, and remove it after.
+- Leaving R2 means recreating this policy at the new provider.

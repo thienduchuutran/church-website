@@ -3,6 +3,51 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-12 - Gallery speed, Phase 2 release 2: photos upload straight to R2 with their copies
+
+**What.** The gallery uploader now makes a 2,048 px display copy and a 640 px thumbnail in the
+admin's browser, removes GPS from the original, and PUTs all three straight to R2 with real
+progress, then confirms. Admin-only endpoints: `POST /posts/{id}/images/presign`,
+`POST /posts/{id}/images/confirm`, `DELETE /posts/{id}/images/{image_id}`. The server re-checks
+type, size (`GALLERY_MAX_BYTES`, default 10 MB), pixels (250 MP) and the copies, and at confirm
+HEADs all three objects: any mismatch deletes them and saves nothing. Uploads never confirmed are
+swept after a day. Deleting an album or a photo now deletes its files. Album editor: photo list with
+Remove, and Add photos. Every refused file is listed with its reason, order follows the picking
+order, phones prepare one photo at a time, previews are thumbnails, Retry shows without hover.
+
+**Needs before it can go live:** the R2 bucket CORS policy in `docs/agents/deployment.md`.
+Without it, the browser blocks every upload.
+
+**Verified.**
+- Go: 13 handler tests and 34 service checks (subtests counted) for the new code, plus the
+  Cloudflare purger against a fake server. `go build`, `go vet`, `go test ./...` pass on Go 1.25.3.
+  (The release 2 backend commit message says 24 service tests. 34 is the counted number.)
+- New repository queries on a local Postgres 16: pending only for gallery albums, ids from another
+  album or not valid refused as not found, stale listing, delete.
+- Website: 38 new tests, image-header (11), exif-gps (9), upload-limits (8), image-copies (6) and
+  gallery-upload (4), and album-slides still passes (15), 53 in all. Type check clean, lint 0 errors.
+- Header parser checked against real JPEG (60 KB EXIF before the size, rotation 6), progressive JPEG,
+  PNG, GIF and three WebP kinds written by Pillow. Location removal checked by Pillow re-opening the
+  results: JPEG keeps rotation and both dates with an empty GPS block, PNG and WebP lose EXIF.
+- Copies made in headless Chromium: rotated photo comes out upright, both copies JPEG, placeholder
+  colour exact, a 12 MP photo in 0.3 s.
+- End to end with the real handler, service, S3 client and repository against local Postgres and
+  moto (S3 emulator) with the CORS policy above: three photos uploaded from Chromium in picking
+  order, GPS gone from the stored original, every object `image/jpeg` with the one-week
+  Cache-Control, a lying upload refused with 422 and all three files deleted, Remove deleted the
+  row and three files (a second Remove 404s), the sweep removed an abandoned upload.
+- Not verifiable here: moto does not check signatures, so a PUT with a changed `Cache-Control` was
+  accepted there. R2 checks SigV4 signed headers and refuses it.
+
+**Known gaps (close each only when its fix ships).**
+- Existing photos still have no copies, so covers, the viewer, Recent moments and post cards still
+  load their originals, and existing originals keep any GPS (release 3, backfill).
+- About 1.7 GB of the bucket belongs to no album (release 4, orphan cleanup).
+- The upload cap is still 10 MB (release 5, after the backfill).
+- The admin uploader's text is English only, like the rest of the admin screens.
+
+---
+
 ## 2026-12-11 - Gallery speed, Phase 2 release 1: the database and API know about smaller copies
 
 **What.** Migration `000024` adds `width`, `height`, `display_key`, `thumb_key` and `placeholder` to

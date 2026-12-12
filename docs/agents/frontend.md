@@ -69,6 +69,8 @@ frontend/
 │       │   └── PageBlocks.tsx          ← Block registry renderer for prose pages; skips unknown block types
 │       ├── gallery/
 │       │   ├── AlbumGrid.tsx           ← Grid of albums
+│       │   ├── AlbumPhotosManager.tsx  ← Inside an album's editor: its photos with Remove, and Add photos (opens BulkUploader on the album)
+│       │   ├── BulkUploader.tsx        ← Gallery uploader: header check, copies made in the browser, direct PUT to R2 with real progress, confirm. Every refused file listed with its reason
 │       │   ├── AlbumViewer.tsx         ← Full-screen PhotoSwipe viewer for one album. Opens on tap; never preloads the album (see known-quirks)
 │       │   └── RecentMoments.tsx       ← Homepage photo strip: arch-topped frames of the newest album images, snap-scroll, links to /gallery
 │       ├── admin/
@@ -115,6 +117,12 @@ frontend/
 ├── lib/
 │   ├── album-slides.ts                 ← Gallery viewer slide sizes without downloading photos: stored size, tapped cover, or a screen-sized stand-in swapped on load. Also albumsWithPhotos. Pure, `npm run test:album-slides`
 │   ├── api.ts                          ← Generic fetch wrappers (apiGet/Post/Patch/Delete)
+│   ├── exif-gps.ts                     ← stripLocation: removes GPS from an original (JPEG: empties the GPS block in place, keeps rotation and dates; PNG/WebP: drops EXIF/XMP). `npm run test:exif-gps`
+│   ├── fresh-token.ts                  ← freshToken(): the login token read at request time, so long upload batches never send a stale one
+│   ├── gallery-upload.ts               ← preparePhoto (copies + location stripped) and sendPhoto (presign, 3 PUTs with progress, confirm); network steps injected. `npm run test:gallery-upload`
+│   ├── image-copies.ts                 ← makeCopies: 2,048 px display + 640 px thumbnail JPEGs and the placeholder colour, from one decode. `npm run test:image-copies`
+│   ├── image-header.ts                 ← readFileHeader: a photo's size and EXIF rotation from its first bytes, never decoding it. `npm run test:image-header`
+│   ├── upload-limits.ts                ← checkPhoto: the uploader's type/size/pixel rules (50 MP phone, 250 MP computer) with readable reasons. `npm run test:upload-limits`
 │   ├── analytics.ts                    ← Cookie-free tracker: Tracker class (queue, batch, retry+persist, session id, returning flag, visible-time) + browser shell (getTracker/track/flushNow). `npm run test:analytics`
 │   ├── analytics-api.ts                ← Typed wrappers for GET /admin/analytics/* + DateRange presets
 │   ├── auth.tsx                        ← AuthProvider/useAuth: session, isAdmin, loading, plus a display-only `hint` from sessionStorage so the navbar draws the right account control on the first paint after a language-switch reload

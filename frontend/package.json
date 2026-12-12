@@ -15,7 +15,12 @@
     "test:month-cache": "node --experimental-strip-types --test lib/__tests__/month-cache.test.ts",
     "test:analytics": "node --experimental-strip-types --test lib/__tests__/analytics.test.ts",
     "test:event-time": "node --experimental-strip-types --test lib/__tests__/event-time.test.ts",
-    "test:album-slides": "node --experimental-strip-types --test lib/__tests__/album-slides.test.ts"
+    "test:album-slides": "node --experimental-strip-types --test lib/__tests__/album-slides.test.ts",
+    "test:image-header": "node --experimental-strip-types --test lib/__tests__/image-header.test.ts",
+    "test:exif-gps": "node --experimental-strip-types --test lib/__tests__/exif-gps.test.ts",
+    "test:upload-limits": "node --experimental-strip-types --test lib/__tests__/upload-limits.test.ts",
+    "test:image-copies": "node --experimental-strip-types --test lib/__tests__/image-copies.test.ts",
+    "test:gallery-upload": "node --experimental-strip-types --test lib/__tests__/gallery-upload.test.ts"
   },
   "dependencies": {
     "@emoji-mart/data": "^1.2.1",

@@ -500,6 +500,79 @@ Upload an image file and attach it to a post. The file is stored in Cloudflare R
 ```
 Store this key if needed. To display the image, fetch the post - the backend generates a fresh presigned URL on each read.
 
+> **Being retired for gallery albums.** The gallery uploader uses the direct-upload endpoints below
+> since gallery Phase 2 release 2. This route stays at 10 MB until the direct path has run in
+> production, then gallery uploads stop using it (release 5).
+
+---
+
+### Direct gallery upload (gallery Phase 2)
+Photos go straight from the admin's browser to R2, each with two smaller copies made in the
+browser. Three calls per photo, all **admin only**:
+
+1. `POST /api/v1/posts/:id/images/presign` - declare the photo, get three upload addresses.
+2. `PUT` each file to its address, sending every header in its `headers` map unchanged.
+3. `POST /api/v1/posts/:id/images/confirm` - the server checks R2 holds what was declared, then saves the photo.
+
+#### `POST /api/v1/posts/:id/images/presign`
+**Request** - `application/json`
+```json
+{
+  "content_type": "image/jpeg",
+  "original_bytes": 4000000,
+  "original_width": 4032,
+  "original_height": 3024,
+  "display_bytes": 600000,
+  "thumb_bytes": 60000
+}
+```
+`original_width`/`original_height` are read from the file header (before rotation). Rules:
+type is jpeg, png, webp or gif; `original_bytes` at most `GALLERY_MAX_BYTES` (default 10 MB);
+width x height at most 250 MP; each copy between 1 byte and 10 MB. `:id` must be a gallery album.
+
+**Response `200`**
+```json
+{
+  "base_key": "images/posts/<post-id>/1797056766261166258",
+  "original": { "key": "...1797056766261166258.jpg", "url": "https://...", "headers": { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800" } },
+  "display":  { "key": "...1797056766261166258.display.jpg", "url": "https://...", "headers": { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800" } },
+  "thumb":    { "key": "...1797056766261166258.thumb.jpg", "url": "https://...", "headers": { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800" } },
+  "expires_in": 900
+}
+```
+`400` with the broken rule as plain text, `404` when `:id` is not a gallery album. The upload is
+recorded in `pending_uploads`; one never confirmed is deleted by a sweep after a day.
+
+#### `POST /api/v1/posts/:id/images/confirm`
+**Request** - `application/json`
+```json
+{
+  "base_key": "images/posts/<post-id>/1797056766261166258",
+  "content_type": "image/jpeg",
+  "original_bytes": 3999870,
+  "display_bytes": 600000,
+  "thumb_bytes": 60000,
+  "width": 2048,
+  "height": 1536,
+  "placeholder": "#a0b1c2",
+  "display_order": 3
+}
+```
+`width`/`height` are the **display copy's** size after rotation (at most 2,560 on a side).
+`display_order` is fixed by the order the admin picked the files. The server HEADs all three
+objects: each must exist with the declared size and type (copies are always `image/jpeg`).
+
+**Response `201`** - the saved [PostImage](#postimage), with `storage_url`, `display_url`, `thumb_url`.
+`422` when R2 does not hold what was declared (all three files are then deleted and nothing is
+saved), `400` for a broken rule or a `base_key` this album was never given.
+
+#### `DELETE /api/v1/posts/:id/images/:image_id`
+Takes one photo out of an album: deletes its row, then its files in R2 (original and both copies),
+then purges their URLs from Cloudflare when `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` are
+set. **Response `204`**, or `404` when the photo is not in that album.
+
+Deleting a whole album (`DELETE /api/v1/posts/:id`) now also deletes every file of its photos.
+
 ---
 
 ### `POST /api/v1/uploads/image`

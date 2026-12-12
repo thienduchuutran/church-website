@@ -390,6 +390,43 @@ downloaded every photo in it before the viewer opened").
 
 ---
 
+#### `BulkUploader`
+The gallery uploader (gallery Phase 2, release 2). Photos go straight from the admin's browser to R2,
+each with a 2,048 px display copy and a 640 px thumbnail made in the browser.
+
+**Props**
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `postId` | `string` | required | The album the photos join |
+| `albumTitle` | `string` | required | Shown in the banner on a new album |
+| `tags` | `{ id, name }[]` | required | Shown in the banner on a new album |
+| `onComplete` | `(storageKeys: string[]) => void` | required | Called with the saved originals' keys |
+| `startOrder` | `number` | `0` | `display_order` of the first photo picked. One past the last photo when adding to an album |
+| `addingToExisting` | `boolean` | `false` | Hides the banner, shortens the success state to "Added N photos" + Done |
+
+**Client component:** yes
+
+**Data flow (per photo).** `readFileHeader` -> `checkPhoto` (refusals listed with their reason, never
+skipped silently) -> `preparePhoto` (copies + location stripped) -> `sendPhoto` (presign, three PUTs
+with progress, confirm). Order is fixed by the picking order before anything uploads. On a phone
+(`pointer: coarse`) one photo is prepared at a time, and at most three prepared photos wait to be
+sent, so memory stays bounded. Previews are the thumbnails, never originals. Status, percent and
+Retry are visible without hover. A photo that fails while sending keeps its copies, so Retry only
+re-sends. The leave-page warning stays while anything is in flight. The file picker's type list
+starts with JPEG on purpose: that is what makes iPhone Safari convert HEIC to JPEG.
+
+#### `AlbumPhotosManager`
+Inside an existing album's editor (`EditPostForm`, rendered outside its `<form>` so its buttons never
+submit the post). Lists the photos in order (the first marked Cover) with a Remove button each,
+confirmed through `useConfirm`, and an **Add photos** button that opens `BulkUploader` with
+`startOrder` one past the last photo. Adding photos is also how an interrupted upload is finished.
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `album` | `Post` | A `gallery_album` post with its `images` |
+
+**Client component:** yes
+
 #### `RecentMoments`
 The homepage photo strip: the newest images across the given gallery albums (newest album first, each album's images in display order, capped at `max`) in **arch-topped frames** (`rounded-t-full rounded-b-[14px]`, 3:4, three cycling widths for rhythm) that snap-scroll sideways and all link to `/gallery`. The arch is the site's single non-rectangle shape; it appears nowhere else. Renders `null` with no images, so the parent owns the heading and the `EmptyState`.
 

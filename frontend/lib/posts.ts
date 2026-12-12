@@ -1,6 +1,7 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostMultipart } from './api'
 import { sanitizeBody } from './sanitizeBody'
-import type { Post, PostType, Tag } from './types'
+import type { Post, PostImage, PostType, Tag } from './types'
+import type { ConfirmRequest, PresignRequest, PresignResponse } from './gallery-upload'
 
 const POSTS_BASE = '/api/v1/posts'
 const TAGS_BASE = '/api/v1/tags'
@@ -98,4 +99,22 @@ export async function uploadImage(postId: string, file: File, token: string): Pr
   const formData = new FormData()
   formData.append('image', file)
   return (await apiPostMultipart(`${POSTS_BASE}/${postId}/images`, formData, token)) as ImageUploadResponse
+}
+
+// Direct upload to R2 with smaller copies (gallery Phase 2, release 2). The
+// browser asks for three upload addresses, PUTs the files straight to R2
+// (lib/gallery-upload.ts), then confirms so the server can check them and save
+// the photo. Errors carry the server's reason as their message.
+
+export async function presignImage(postId: string, req: PresignRequest, token: string): Promise<PresignResponse> {
+  return (await apiPost(`${POSTS_BASE}/${postId}/images/presign`, req, token)) as PresignResponse
+}
+
+export async function confirmImage(postId: string, req: ConfirmRequest, token: string): Promise<PostImage> {
+  return (await apiPost(`${POSTS_BASE}/${postId}/images/confirm`, req, token)) as PostImage
+}
+
+/** removeImage takes one photo out of an album and deletes its files. */
+export async function removeImage(postId: string, imageId: string, token: string): Promise<void> {
+  await apiDelete(`${POSTS_BASE}/${postId}/images/${imageId}`, token)
 }

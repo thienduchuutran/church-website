@@ -13,6 +13,7 @@ import {
   type PostFormState,
 } from '@/lib/post-types'
 import PostFormFields from './PostFormFields'
+import AlbumPhotosManager from '../gallery/AlbumPhotosManager'
 
 export default function EditPostForm({
   post,
@@ -66,29 +67,37 @@ export default function EditPostForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <PostFormFields section={post.type} state={state} onChange={setState} postId={post.id} />
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 font-sans text-sm text-red-700">
-          {error}
+    <>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <PostFormFields section={post.type} state={state} onChange={setState} postId={post.id} />
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 font-sans text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-primary px-5 py-2.5 font-display text-sm font-medium text-white transition-colors hover:bg-primary-light disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { clearDraft(); onCancel() }}
+            className="rounded-lg border border-border px-5 py-2.5 font-display text-sm font-medium text-muted transition-colors hover:bg-surface"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+      {/* Outside the form: its buttons must never submit the post's text. */}
+      {post.type === 'gallery_album' && (
+        <div className="mt-8">
+          <AlbumPhotosManager album={post} />
         </div>
       )}
-      <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-primary px-5 py-2.5 font-display text-sm font-medium text-white transition-colors hover:bg-primary-light disabled:opacity-50"
-        >
-          {saving ? 'Saving...' : 'Save Changes'}
-        </button>
-        <button
-          type="button"
-          onClick={() => { clearDraft(); onCancel() }}
-          className="rounded-lg border border-border px-5 py-2.5 font-display text-sm font-medium text-muted transition-colors hover:bg-surface"
-        >
-          Cancel
-        </button>
-      </div>
-    </form>
+    </>
   )
 }

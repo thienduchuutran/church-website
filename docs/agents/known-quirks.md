@@ -773,3 +773,28 @@ update schema_migrations set version = 18, dirty = false;
 **Fix.** `CalendarShell` renders the FAB accent picker and its backdrop through `createPortal(..., document.body)`, the same way `EventModal` and `DayEventsModal` already do.
 
 **Rule.** Any new `position: fixed` overlay (modal, sheet, toast) inside a page must be portaled to `<body>`, or it inherits this trap. Do not "fix" it by changing the fade to end on `transform: none` alone: browsers have disagreed on whether an element with a filling transform animation still traps fixed children (WebKit bug 176858, Chromium bug 764783).
+
+
+---
+
+## Gallery direct upload: the traps it was built around
+
+**Context (2026-12-12, gallery Phase 2 release 2).** The uploader makes copies in the browser and
+PUTs them straight to R2. Four things look harmless and are not:
+
+- **Safari cannot encode WebP from a canvas.** `canvas.toBlob(cb, 'image/webp')` silently returns a
+  much larger PNG. Every copy is JPEG, and `encode()` in `lib/image-copies.ts` refuses a blob whose
+  type is not `image/jpeg`.
+- **A phone that runs out of memory reloads the tab.** Decoding a 200 MP photo needs about 800 MB,
+  so a size check after decoding can never show its message. `checkPhoto` decides from
+  `readFileHeader` (the first 256 KB, never decoded) before `makeCopies` opens anything.
+- **Every header the PUT sends must be in the bucket's CORS `AllowedHeaders`.** `Cache-Control` is
+  part of each upload's signature, so it is sent, so the R2 CORS policy must list it next to
+  `Content-Type` (`docs/agents/deployment.md`). Without it the browser blocks every upload before it
+  starts, with only a CORS error in the console.
+- **Dropping a JPEG's whole EXIF block turns portrait originals sideways.** Rotation and the date
+  taken live in EXIF next to the GPS block. `stripLocation` empties only the GPS block, in place.
+
+Checked once: with `aws-sdk-go-v2/service/s3` v1.99.1, a presigned PUT carries no checksum
+requirement (signed headers are `cache-control;host`), so a browser can use it as is. Re-check if the
+SDK is upgraded and uploads start failing with 400s from R2.
