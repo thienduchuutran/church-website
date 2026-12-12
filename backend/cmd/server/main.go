@@ -231,6 +231,7 @@ func main() {
 		galleryRepo := repository.NewGalleryRepository(dbPool)
 
 		var s3Client *storage.S3Client
+		var gallerySvc *service.GalleryService
 		s3Bucket := os.Getenv("S3_BUCKET")
 		s3Region := os.Getenv("S3_REGION")
 		s3Endpoint := os.Getenv("S3_ENDPOINT")
@@ -241,8 +242,38 @@ func main() {
 				log.Fatalf("failed to init S3 client: %v", err)
 			}
 			s3Client = c
-			gallerySvc := service.NewGalleryService(s3Client, galleryRepo)
+			gallerySvc = service.NewGalleryService(s3Client, galleryRepo)
+			// GALLERY_MAX_BYTES is the per-photo upload cap. Unset means the
+			// 10 MB default; the plan raises it to 100 MB as its last step.
+			if v := os.Getenv("GALLERY_MAX_BYTES"); v != "" {
+				if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+					gallerySvc.SetMaxOriginalBytes(n)
+				} else {
+					log.Printf("ignoring GALLERY_MAX_BYTES=%q: not a positive number", v)
+				}
+			}
+			// Clears removed photos from Cloudflare's cache. Only useful once
+			// photos are served from photos.vgomne.org (gallery Layer 3).
+			if zone, token := os.Getenv("CLOUDFLARE_ZONE_ID"), os.Getenv("CLOUDFLARE_PURGE_TOKEN"); zone != "" && token != "" {
+				gallerySvc.SetPurger(service.NewCloudflarePurger(zone, token))
+			}
 			galleryHandler = handler.NewGalleryHandler(gallerySvc)
+
+			// Sweep uploads that were handed addresses but never confirmed (a
+			// tab closed mid-batch): every 6 hours, anything older than a day.
+			go func() {
+				ticker := time.NewTicker(6 * time.Hour)
+				defer ticker.Stop()
+				for range ticker.C {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					if n, err := gallerySvc.SweepAbandoned(ctx, 24*time.Hour); err != nil {
+						log.Printf("gallery sweep: %v", err)
+					} else if n > 0 {
+						log.Printf("gallery sweep: removed %d abandoned uploads", n)
+					}
+					cancel()
+				}
+			}()
 
 			// Editor image uploads: store body images under a public prefix and
 			// return a permanent URL the editor embeds as <img>. Requires
@@ -266,6 +297,10 @@ func main() {
 			}
 		}
 		postSvc := service.NewPostService(postRepo, galleryRepo, presigner, publicURLs)
+		if gallerySvc != nil {
+			// Deleting an album also deletes its photos' files from R2.
+			postSvc.SetImageFileRemover(gallerySvc)
+		}
 		if enqueueTranslation != nil {
 			postSvc.SetTranslationQueue(enqueueTranslation)
 		}
@@ -435,14 +470,21 @@ func main() {
 			})
 		}
 
-		// Gallery uploads:
-		//   ADMIN-ONLY: POST /posts/{id}/images (uploading to S3 mutates state).
-		//   The public reads its images via GET /posts → presigned storage_url,
-		//   so there is no public route under this handler.
+		// Gallery uploads, all ADMIN-ONLY (they mutate state and spend storage):
+		//   POST   /posts/{id}/images             - old multipart upload through
+		//          this server, 10 MB. Kept until the direct path has run in
+		//          production, then retired (gallery plan, release 5).
+		//   POST   /posts/{id}/images/presign     - three upload addresses for one photo
+		//   POST   /posts/{id}/images/confirm     - check R2 holds them, save the photo
+		//   DELETE /posts/{id}/images/{image_id}  - take one photo down
+		//   The public reads images via GET /posts, so there is no public route here.
 		if galleryHandler != nil {
 			r.Group(func(r chi.Router) {
 				r.Use(appMiddleware.RequireAdmin(adminRepo, jwksCache))
 				r.Post("/posts/{id}/images", galleryHandler.UploadImage)
+				r.Post("/posts/{id}/images/presign", galleryHandler.PresignImage)
+				r.Post("/posts/{id}/images/confirm", galleryHandler.ConfirmImage)
+				r.Delete("/posts/{id}/images/{image_id}", galleryHandler.RemoveImage)
 			})
 		}
 

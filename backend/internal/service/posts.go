@@ -62,6 +62,20 @@ type PostService struct {
 	tags       *repository.TagRepository // optional - nil-safe; when nil, gallery posts have no tags
 	enqueue    translation.EnqueueFn    // optional - nil-safe; when nil, no translation jobs are fired
 	admins     AdminLookup              // optional - nil-safe; when nil, Discord posts use default identity
+	imageFiles ImageFileRemover         // optional - nil-safe; when nil, deleting an album leaves its files in R2
+}
+
+// ImageFileRemover deletes the R2 files of photos whose rows are gone. The
+// GalleryService implements it. Declared here so PostService can clean up an
+// album's files on delete without importing the gallery service's internals.
+type ImageFileRemover interface {
+	RemoveImageFiles(ctx context.Context, imgs []model.PostImage)
+}
+
+// SetImageFileRemover wires album file cleanup. Separate setter, like
+// SetTagRepository, because the gallery service only exists when R2 is set up.
+func (s *PostService) SetImageFileRemover(r ImageFileRemover) {
+	s.imageFiles = r
 }
 
 // NewPostService builds a post service. `images`, `presigner`, `publicURLs`, and `tags`
@@ -210,8 +224,24 @@ func (s *PostService) Delete(ctx context.Context, id string) error {
 	// Discord delete (best-effort) and still remove the post.
 	messageID, channelKey, refErr := s.posts.GetDiscordRef(ctx, id)
 
+	// Likewise read the album's photos before the cascade removes their rows,
+	// so their R2 files can be deleted after the post is gone. A read failure
+	// only means the files stay behind for the orphan cleanup.
+	var imgs []model.PostImage
+	if s.images != nil && s.imageFiles != nil {
+		if byPost, err := s.images.GetImagesByPostIDs(ctx, []string{id}); err == nil {
+			imgs = byPost[id]
+		} else {
+			log.Printf("Delete %s: read images for file cleanup: %v", id, err)
+		}
+	}
+
 	if err := s.posts.DeletePost(ctx, id); err != nil {
 		return err
+	}
+
+	if len(imgs) > 0 {
+		s.imageFiles.RemoveImageFiles(ctx, imgs)
 	}
 
 	if refErr == nil && messageID != nil && channelKey != nil {

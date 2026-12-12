@@ -96,6 +96,54 @@ type PostImage struct {
 	ThumbURL   string `json:"thumb_url,omitempty"`
 }
 
+// PresignImageRequest is what the admin's browser declares before uploading
+// one gallery photo straight to R2 (gallery Phase 2). The browser has already
+// made the two copies, so it knows every size. The server re-checks each one
+// here and again with a HEAD request at confirm, because a browser can lie.
+type PresignImageRequest struct {
+	ContentType    string `json:"content_type"`    // the original's type: image/jpeg, png, webp or gif
+	OriginalBytes  int64  `json:"original_bytes"`  // checked against GALLERY_MAX_BYTES
+	OriginalWidth  int    `json:"original_width"`  // read from the file header, before decoding
+	OriginalHeight int    `json:"original_height"` // width x height is checked against the pixel cap
+	DisplayBytes   int64  `json:"display_bytes"`   // the 2,048 px JPEG copy
+	ThumbBytes     int64  `json:"thumb_bytes"`     // the 640 px JPEG copy
+}
+
+// UploadTarget is one address the browser PUTs a file to. Headers lists every
+// header the browser must send unchanged, because they are part of the signature
+// (and must be allowed by the bucket's CORS policy).
+type UploadTarget struct {
+	Key     string            `json:"key"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+}
+
+// PresignImageResponse hands the browser three upload addresses for one photo.
+// BaseKey is the original's key without its extension, sent back at confirm.
+type PresignImageResponse struct {
+	BaseKey   string       `json:"base_key"`
+	Original  UploadTarget `json:"original"`
+	Display   UploadTarget `json:"display"`
+	Thumb     UploadTarget `json:"thumb"`
+	ExpiresIn int          `json:"expires_in"` // seconds until the addresses stop working
+}
+
+// ConfirmImageRequest is sent after all three PUTs finished. Sizes must match
+// what R2 actually holds, or the files are deleted and nothing is saved.
+// Width and Height are the DISPLAY COPY's size after rotation. DisplayOrder is
+// fixed by the order the admin selected the files, not by upload finish order.
+type ConfirmImageRequest struct {
+	BaseKey       string `json:"base_key"`
+	ContentType   string `json:"content_type"`
+	OriginalBytes int64  `json:"original_bytes"`
+	DisplayBytes  int64  `json:"display_bytes"`
+	ThumbBytes    int64  `json:"thumb_bytes"`
+	Width         int    `json:"width"`
+	Height        int    `json:"height"`
+	Placeholder   string `json:"placeholder"` // "#rrggbb"
+	DisplayOrder  int    `json:"display_order"`
+}
+
 type Reaction struct {
 	ID          string `json:"id"`
 	PostID      string `json:"post_id"`

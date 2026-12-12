@@ -2,14 +2,18 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 type S3Client struct {
@@ -92,4 +96,58 @@ func (s *S3Client) PresignedURL(ctx context.Context, key string, expiry time.Dur
         return "", err
     }
     return result.URL, nil
+}
+// PresignPut returns a temporary URL the browser can PUT one file to, straight
+// into the bucket, so gallery uploads never pass through this server (gallery
+// Phase 2). Cache-Control is part of the signature, so the browser must send it
+// exactly as given, and the bucket's CORS policy must allow that header.
+// Checked on 2026-12-12 with this SDK version: the presigned URL carries no
+// checksum requirement, which a browser could not satisfy.
+func (s *S3Client) PresignPut(ctx context.Context, key, contentType, cacheControl string, expiry time.Duration) (string, error) {
+	presigner := s3.NewPresignClient(s.client)
+	result, err := presigner.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket:       aws.String(s.bucketName),
+		Key:          aws.String(key),
+		ContentType:  aws.String(contentType),
+		CacheControl: aws.String(cacheControl),
+	}, s3.WithPresignExpires(expiry))
+	if err != nil {
+		return "", err
+	}
+	return result.URL, nil
+}
+
+// Head reports an object's size and stored content type without downloading
+// it. found is false (with a nil error) when the object does not exist, which
+// is how the confirm step tells "the browser never uploaded it" apart from
+// "R2 is unreachable".
+func (s *S3Client) Head(ctx context.Context, key string) (size int64, contentType string, found bool, err error) {
+	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucketName),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		var notFound *types.NotFound
+		var respErr *smithyhttp.ResponseError
+		if errors.As(err, &notFound) || (errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound) {
+			return 0, "", false, nil
+		}
+		return 0, "", false, err
+	}
+	return aws.ToInt64(out.ContentLength), aws.ToString(out.ContentType), true, nil
+}
+
+// DeleteMany removes several objects. It deletes them one by one rather than
+// with a batch DeleteObjects call, because the batch call needs a request
+// checksum that S3-compatible stores have handled inconsistently, and the
+// gallery deletes a handful of files at a time. Deleting a key that does not
+// exist succeeds. It tries every key and returns the first error.
+func (s *S3Client) DeleteMany(ctx context.Context, keys []string) error {
+	var first error
+	for _, key := range keys {
+		if err := s.DeleteFile(ctx, key); err != nil && first == nil {
+			first = fmt.Errorf("delete %s: %w", key, err)
+		}
+	}
+	return first
 }

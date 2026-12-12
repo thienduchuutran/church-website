@@ -2,7 +2,10 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/thienduchuutran/church-website/backend/internal/model"
@@ -74,4 +77,90 @@ func (r *GalleryRepository) GetMaxDisplayOrder(ctx context.Context, postID strin
 		postID,
 	).Scan(&maxOrder)
 	return maxOrder, err
+}
+
+// InsertPending records a set of upload addresses handed to the browser, so an
+// upload that is never confirmed can be found and its files deleted. It only
+// inserts when postID is a gallery album, because direct uploads (public files
+// with copies) are a gallery feature, and returns model.ErrNotFound otherwise.
+func (r *GalleryRepository) InsertPending(ctx context.Context, baseKey, postID string) error {
+	tag, err := r.pool.Exec(ctx,
+		`INSERT INTO pending_uploads (base_key, post_id)
+		SELECT $1, id FROM posts WHERE id::text = $2 AND type = 'gallery_album'`,
+		baseKey, postID,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return model.ErrNotFound
+	}
+	return nil
+}
+
+// PendingExists reports whether this album was handed this upload, which is
+// how confirm refuses keys it never issued.
+func (r *GalleryRepository) PendingExists(ctx context.Context, baseKey, postID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pending_uploads WHERE base_key = $1 AND post_id::text = $2)`,
+		baseKey, postID,
+	).Scan(&exists)
+	return exists, err
+}
+
+// DeletePending removes pending rows once their upload is confirmed, refused or swept.
+func (r *GalleryRepository) DeletePending(ctx context.Context, baseKeys []string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM pending_uploads WHERE base_key = ANY($1)`, baseKeys)
+	return err
+}
+
+// StalePending lists uploads started before the cutoff that were never confirmed.
+func (r *GalleryRepository) StalePending(ctx context.Context, before time.Time) ([]string, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT base_key FROM pending_uploads WHERE created_at < $1 ORDER BY created_at`,
+		before,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
+// GetImage loads one photo of one album. Asking by album as well as by id means
+// a request for album A can never reach a photo of album B. Returns
+// model.ErrNotFound when there is no such photo in that album.
+func (r *GalleryRepository) GetImage(ctx context.Context, postID, imageID string) (*model.PostImage, error) {
+	var img model.PostImage
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, post_id, storage_key, display_order,
+			width, height, display_key, thumb_key, placeholder
+		FROM post_images WHERE id::text = $1 AND post_id::text = $2`,
+		imageID, postID,
+	).Scan(
+		&img.ID, &img.PostID, &img.StorageKey, &img.DisplayOrder,
+		&img.Width, &img.Height, &img.DisplayKey, &img.ThumbKey, &img.Placeholder,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, model.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &img, nil
+}
+
+// DeleteImage removes one photo row. Its files are deleted by the service.
+func (r *GalleryRepository) DeleteImage(ctx context.Context, imageID string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM post_images WHERE id::text = $1`, imageID)
+	return err
 }
