@@ -3,6 +3,18 @@
 ## Project Context
 church-website: a Next.js frontend on Vercel + Go backend on Render + Supabase (Postgres + Auth) + Cloudflare R2 (file storage). Fully serverless, $0/month operating cost.
 
+## 2026-12-12 - Incident: every post lost its images for about seven and a half hours
+
+Release 1's read query ordered by `post_images.created_at`, which production's table does not
+answer. From about 01:15 to 08:50 Eastern the API returned every post without images, so the public
+gallery, Recent moments and post cards showed no photos. No data was lost: all 64 photos came back
+with `95a9c92` (order by `id`). The release 1 verification note below is accurate about what was
+checked and wrong about what that proved: it never looked at production after the deploy. Full
+entry and the two rules that came out of it: known-quirks, "Every post lost its images after
+gallery release 1".
+
+---
+
 ## 2026-12-12 - Gallery speed, Phase 2 release 2: photos upload straight to R2 with their copies
 
 **What.** The gallery uploader now makes a 2,048 px display copy and a 640 px thumbnail in the

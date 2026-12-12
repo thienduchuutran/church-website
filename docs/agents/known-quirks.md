@@ -798,3 +798,31 @@ PUTs them straight to R2. Four things look harmless and are not:
 Checked once: with `aws-sdk-go-v2/service/s3` v1.99.1, a presigned PUT carries no checksum
 requirement (signed headers are `cache-control;host`), so a browser can use it as is. Re-check if the
 SDK is upgraded and uploads start failing with 400s from R2.
+
+
+---
+
+## Every post lost its images after gallery release 1
+
+**Symptom (2026-12-12, about 01:15 to 08:50 Eastern).** `GET /posts` and `GET /posts/:id` returned
+posts with no `images` key at all. The public gallery showed no albums (empty albums are hidden),
+Recent moments was empty, and post cards had no picture. No error anywhere a visitor or the API
+could see. The photos themselves were untouched: all 64 came back with the fix.
+
+**Cause.** Release 1 (`3a27166`) added `created_at` as a tie-breaker to the `ORDER BY` in
+`GalleryRepository.GetImagesByPostIDs`. It passed every local check, including all 24 migrations on
+a fresh Postgres, because the local `post_images` is built from `000001` and has that column.
+Production's table predates the embedded migrations (`000001` was baselined there, never run). The
+query failed there, and `attachImages` is best-effort: it logs the error and returns the posts
+without images, so nothing looked broken from the outside. Same family as the
+`reactions.created_at` entry above. Not confirmed from the server log, which this session cannot
+read: the evidence is 0 photos on every album before `95a9c92`, 64 after, with that one line changed,
+and the old query failing on a local table with `created_at` dropped.
+
+**Fix.** `95a9c92` orders by `post_id, display_order, id`.
+
+**Rules.**
+- A local pass proves the SQL, not the production columns. Before a query reads a column it did not
+  read before, check that production has it, or add it in the same migration with `if not exists`.
+- After any backend release that touches the read path, fetch `GET /posts?type=gallery_album` from
+  production and count the images. That check is what caught this, seven hours late.

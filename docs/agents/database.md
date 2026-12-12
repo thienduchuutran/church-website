@@ -84,7 +84,10 @@ create table post_images (
   placeholder   text                 -- "#rrggbb" painted behind a tile while it loads
 );
 ```
-> Order is `display_order`, then `created_at` as the tie-breaker.
+> Order is `display_order`, then `id` as the tie-breaker. **Never read `post_images.created_at`:**
+> the line above is the local schema, and production's table (created in the Supabase era, with
+> `000001` baselined rather than run) does not answer queries that use it. See known-quirks,
+> "Every post lost its images after gallery release 1".
 
 ### `pending_uploads` (000024)
 One row per set of upload addresses handed to the browser (gallery Phase 2, direct upload to R2).
