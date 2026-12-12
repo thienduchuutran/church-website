@@ -20,6 +20,14 @@ falls back to the original when the fields are missing.
 original, so `lib/album-slides.ts` only trusts a stored size together with `display_url`. Four
 tests were updated to that meaning and three added (15 pass).
 
+**Verified before release (2026-12-12).** `go build`, `go vet` and `go test ./...` pass on Go
+1.25.3, including the three new `attachImages` tests. (Commit `3a27166` says the Go tests had not
+run yet. That was true when it was written: the sandbox could not reach proxy.golang.org until the
+owner allowed it.) All 24 migrations were applied to a local Postgres 16, `000024` was rolled down
+and up again without leaving the schema dirty, a second `Up` was a no-op, the gallery repository
+round-tripped a photo with and without copies in order, and deleting an album cascaded its
+`pending_uploads` rows.
+
 **Known gaps (close each only when its fix ships).**
 - Covers, the viewer, Recent moments and post cards still load originals for every existing photo
   (release 3, backfill).
